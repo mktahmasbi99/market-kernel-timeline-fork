@@ -5,6 +5,7 @@ on:
     branches:
       - dev
       - master
+  workflow_dispatch:
 
 concurrency:
   group: container-${{ github.ref }}
@@ -15,7 +16,7 @@ permissions:
 
 jobs:
   test:
-    if: ${{ !github.event.deleted }}
+    if: ${{ !github.event.deleted && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master') }}
     uses: ./.github/workflows/test.yml
 
   publish:
