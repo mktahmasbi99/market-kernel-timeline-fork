@@ -41,7 +41,9 @@ jobs:
           docker run --detach --rm --name timeline-smoke --publish 127.0.0.1:18086:80 "$image"
           trap 'docker stop timeline-smoke' EXIT
           curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 3 http://127.0.0.1:18086/ --output /dev/null
-          curl --fail --silent --show-error http://127.0.0.1:18086/library/index.json | jq -e '.files | length > 0'
+          curl --fail --silent --show-error http://127.0.0.1:18086/api/save | jq -e '.enabled == true'
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18086/library/index.json)
+          test "$status" = 404
           echo "TIMELINE_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Push to GitHub Container Registry
         env:
