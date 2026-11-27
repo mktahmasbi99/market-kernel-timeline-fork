@@ -21,7 +21,8 @@ disk.
 
 - **Open** a `.timeline` with the button, by dropping it on the page, or (in the installed
   app) by double-clicking it in the Finder or Explorer. Recent files are on the start
-  screen; the browser remembers where they are, never what is in them.
+  screen; the standalone app keeps that list in the browser, while the NAS app shares it
+  from the mounted timelines folder across browsers.
 - **Move**: drag to pan (with inertia), the wheel or the trackpad to pan, Ctrl/⌘ + wheel or
   a pinch to zoom around the pointer, a double click to zoom in (with Shift: out). The
   mini-map at the bottom shows everything; drag its frame or click anywhere on it.

@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { link, lstat, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { open, readdir } from 'node:fs/promises';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { extname, resolve, sep } from 'node:path';
@@ -11,9 +10,12 @@ import { inflateRawSync } from 'node:zlib';
 
 const root = resolve(process.env.PUBLIC_DIR || fileURLToPath(new URL('./public/', import.meta.url)));
 const saveDir = resolve(process.env.TIMELINE_SAVE_DIR || '/data/timelines');
+const recentPath = resolve(saveDir, '.timeline-recent.json');
 if (saveDir === root || saveDir.startsWith(root + sep)) throw new Error('TIMELINE_SAVE_DIR must be outside the web root.');
 const maxBytes = 4 * 1024 * 1024 * 1024;
+const maxRecent = 12;
 let writes = Promise.resolve();
+let recentWrites = Promise.resolve();
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'Cache-Control': 'no-store', ...headers });
@@ -172,6 +174,102 @@ async function savedTimelines() {
   return files.sort((a, b) => a.title.localeCompare(b.title));
 }
 
+function updateRecentIndex(operation) {
+  const result = recentWrites.then(operation);
+  recentWrites = result.catch(() => undefined);
+  return result;
+}
+
+async function readRecentIndex() {
+  try {
+    const index = JSON.parse(await readFile(recentPath, 'utf8'));
+    if (index.version !== 1 || !Array.isArray(index.items)) throw new Error('The NAS Recent index is invalid.');
+    if (index.items.some((item) => !item || typeof item.name !== 'string' || typeof item.title !== 'string' || !['history', 'life'].includes(item.kind) || typeof item.span !== 'string' || !Number.isSafeInteger(item.items) || !Number.isFinite(item.opened))) {
+      throw new Error('The NAS Recent index is invalid.');
+    }
+    return index.items;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function writeRecentIndex(items) {
+  await mkdir(saveDir, { recursive: true });
+  const temporary = resolve(saveDir, `.recent-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify({ version: 1, items }), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, recentPath);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
+
+function recentEntry(input, saved, opened) {
+  if (!input || typeof input !== 'object' || input.name !== saved.name) return null;
+  if (!['history', 'life'].includes(input.kind) || typeof input.span !== 'string' || input.span.length > 300) return null;
+  if (!Number.isSafeInteger(input.items) || input.items < 0 || input.items > 1_000_000) return null;
+  if (!Number.isFinite(opened) || opened < 0) return null;
+  return { name: saved.name, title: saved.title, kind: input.kind, span: input.span, items: input.items, opened };
+}
+
+async function getRecentIndex() {
+  await writes;
+  const files = await savedTimelines();
+  return updateRecentIndex(async () => {
+    const current = await readRecentIndex();
+    if (!current) return { initialized: false, items: [] };
+    const byName = new Map(files.map((file) => [file.name, file]));
+    const items = current
+      .filter((entry) => byName.has(entry.name))
+      .map((entry) => ({ ...entry, title: byName.get(entry.name).title }))
+      .sort((a, b) => b.opened - a.opened)
+      .slice(0, maxRecent);
+    if (items.length !== current.length) await writeRecentIndex(items);
+    return { initialized: true, items };
+  });
+}
+
+async function addRecentEntry(input) {
+  await writes;
+  const saved = (await savedTimelines()).find((file) => file.name === input?.name);
+  if (!saved) throw Object.assign(new Error('The timeline is not saved on this NAS.'), { statusCode: 404 });
+  const entry = recentEntry(input, saved, Date.now());
+  if (!entry) throw Object.assign(new Error('Invalid Recent entry.'), { statusCode: 400 });
+  return updateRecentIndex(async () => {
+    const current = await readRecentIndex() ?? [];
+    const items = [entry, ...current.filter((item) => item.name !== entry.name)].sort((a, b) => b.opened - a.opened).slice(0, maxRecent);
+    await writeRecentIndex(items);
+    return entry;
+  });
+}
+
+async function migrateRecentEntries(input) {
+  if (!input || !Array.isArray(input.items)) throw Object.assign(new Error('Invalid Recent migration.'), { statusCode: 400 });
+  await writes;
+  const files = new Map((await savedTimelines()).map((file) => [file.name, file]));
+  return updateRecentIndex(async () => {
+    if (await readRecentIndex()) return false;
+    const unique = new Map();
+    for (const item of input.items.slice(0, maxRecent)) {
+      const saved = files.get(item?.name);
+      const entry = saved && recentEntry(item, saved, item.opened);
+      if (entry && !unique.has(entry.name)) unique.set(entry.name, entry);
+    }
+    const items = [...unique.values()].sort((a, b) => b.opened - a.opened).slice(0, maxRecent);
+    await writeRecentIndex(items);
+    return true;
+  });
+}
+
+async function removeRecentEntry(name, initialize = true) {
+  return updateRecentIndex(async () => {
+    const current = await readRecentIndex();
+    if (!current && !initialize) return;
+    await writeRecentIndex((current ?? []).filter((item) => item.name !== name));
+  });
+}
+
 async function removeTimeline(res, name, expectedRevision) {
   const operation = writes.then(async () => {
     const path = resolve(saveDir, name);
@@ -189,6 +287,7 @@ async function removeTimeline(res, name, expectedRevision) {
   writes = operation.catch(() => undefined);
   try {
     await operation;
+    await removeRecentEntry(name, false).catch(() => undefined);
     send(res, 204, '');
   } catch (error) {
     if (error.code) return json(res, error.statusCode || 500, { code: error.code, error: error.message });
@@ -279,6 +378,33 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/save' && req.method === 'GET') return send(res, 200, '{"enabled":true}', { 'Content-Type': 'application/json' });
+  if (url.pathname === '/api/recent') {
+    if (req.method === 'GET') {
+      if (!sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
+      try { return json(res, 200, await getRecentIndex()); }
+      catch (error) { return send(res, 500, error.message || 'Could not read Recent.'); }
+    }
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, 'Same-origin request required.');
+      try { return json(res, 200, await addRecentEntry(await requestJson(req))); }
+      catch (error) { return send(res, error.statusCode || 500, error.message || 'Could not update Recent.'); }
+    }
+    return send(res, 405, 'Method not allowed.');
+  }
+  if (url.pathname === '/api/recent/migrate') {
+    if (req.method !== 'POST') return send(res, 405, 'Method not allowed.');
+    if (!sameOrigin(req)) return send(res, 403, 'Same-origin request required.');
+    try { return json(res, 200, { initialized: await migrateRecentEntries(await requestJson(req)) }); }
+    catch (error) { return send(res, error.statusCode || 500, error.message || 'Could not migrate Recent.'); }
+  }
+  if (url.pathname.startsWith('/api/recent/')) {
+    if (req.method !== 'DELETE') return send(res, 405, 'Method not allowed.');
+    if (!sameOrigin(req)) return send(res, 403, 'Same-origin request required.');
+    const name = filenameFrom(url.pathname.replace('/api/recent/', '/api/save/'));
+    if (!name) return send(res, 400, 'Invalid filename.');
+    try { await removeRecentEntry(name); return send(res, 204, ''); }
+    catch (error) { return send(res, 500, error.message || 'Could not update Recent.'); }
+  }
   if (url.pathname === '/api/timelines') {
     if (req.method !== 'GET') return send(res, 405, 'Method not allowed.');
     if (!sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');

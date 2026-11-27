@@ -50,6 +50,8 @@ try {
   check('self-hosted HTML advertises automatic saves', (await (await fetch(base)).text()).includes('name="timeline-save-api" content="1"'), true);
   check('empty mounted folder returns an empty saved-timelines list', await responseJson(await fetch(`${base}/api/timelines`, { headers })), []);
   check('saved-timelines list rejects cross-origin reads', (await fetch(`${base}/api/timelines`)).status, 403);
+  check('shared Recent starts uninitialized on an empty NAS', await responseJson(await fetch(`${base}/api/recent`, { headers })), { initialized: false, items: [] });
+  check('shared Recent reads reject cross-origin requests', (await fetch(`${base}/api/recent`)).status, 403);
 
   const first = await sampleTimeline({ title: 'A History', meta: { id: 'a-history' } });
   const checkTitle = (title, except) => fetch(`${base}/api/save/check`, {
@@ -59,6 +61,11 @@ try {
   const created = await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: first });
   const saved = await responseJson(created);
   check('save derives a lowercase hyphenated filename', [created.status, saved.name], [201, 'a-history.timeline']);
+  const legacyRecent = { name: saved.name, title: 'A History', kind: 'history', span: '1 BC – present', items: 3, opened: 123456789 };
+  const migrated = await fetch(`${base}/api/recent/migrate`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [legacyRecent] }) });
+  check('existing browser Recent entries migrate to the NAS index once', [migrated.status, (await responseJson(migrated)).initialized], [200, true]);
+  check('the shared Recent index is stored inside the mounted timelines directory', JSON.parse(await readFile(join(saveDir, '.timeline-recent.json'), 'utf8')).items, [legacyRecent]);
+  check('migration rejects cross-origin writes', (await fetch(`${base}/api/recent/migrate`, { method: 'POST', headers: { Origin: 'http://elsewhere.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [] }) })).status, 403);
   const listed = await responseJson(await fetch(`${base}/api/timelines`, { headers }));
   check('saved archive listing returns its title and delete revision', listed, [{ name: saved.name, title: 'A History', revision: listed[0]?.revision }]);
   check('saved archive listing provides a revision token', typeof listed[0]?.revision, 'string');
@@ -76,7 +83,16 @@ try {
   const renamed = await sampleTimeline({ title: 'A New History', meta: { id: 'a-new-history' } });
   const updated = await fetch(`${base}/api/save/${encodeURIComponent(saved.name)}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip', 'If-Match': saved.revision }, body: renamed });
   const current = await responseJson(updated);
-  check('a title edit atomically renames the saved file', [updated.status, current.name, (await readdir(saveDir)).sort()], [200, 'a-new-history.timeline', ['a-new-history.timeline']]);
+  check('a title edit atomically renames the saved file', [updated.status, current.name, (await readdir(saveDir)).sort()], [200, 'a-new-history.timeline', ['a-new-history.timeline', '.timeline-recent.json'].sort()]);
+  check('renaming a timeline removes its stale shared Recent entry', (await responseJson(await fetch(`${base}/api/recent`, { headers }))).items, []);
+  const recentResponse = await fetch(`${base}/api/recent`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: current.name, kind: 'history', span: '1000–2026', items: 4 }) });
+  const recentEntry = await responseJson(recentResponse);
+  check('opening a NAS timeline records a server timestamp and current title', [recentResponse.status, recentEntry.name, recentEntry.title, recentEntry.kind, recentEntry.span, recentEntry.items, recentEntry.opened > 0], [200, current.name, 'A New History', 'history', '1000–2026', 4, true]);
+  check('shared Recent is visible through a second same-origin browser request', (await responseJson(await fetch(`${base}/api/recent`, { headers: { 'Sec-Fetch-Site': 'same-origin' } }))).items.map(({ name }) => name), [current.name]);
+  check('Recent cannot be recorded for a timeline outside the NAS library', (await fetch(`${base}/api/recent`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'missing.timeline', kind: 'history', span: '', items: 0 }) })).status, 404);
+  check('Recent removal rejects cross-origin mutation', (await fetch(`${base}/api/recent/${encodeURIComponent(current.name)}`, { method: 'DELETE', headers: { Origin: 'http://elsewhere.test' } })).status, 403);
+  const removedRecent = await fetch(`${base}/api/recent/${encodeURIComponent(current.name)}`, { method: 'DELETE', headers });
+  check('removing a Recent entry is server-wide and leaves its timeline intact', [removedRecent.status, (await responseJson(await fetch(`${base}/api/recent`, { headers }))).items, (await readdir(saveDir)).includes(current.name)], [204, [], true]);
   const archive = await readFile(join(saveDir, current.name));
   check('the renamed archive contains the new title', archive.subarray(0, 2).toString(), 'PK');
   const stalePayload = await sampleTimeline({ title: 'External Change', meta: { id: 'external-change' } });

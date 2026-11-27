@@ -790,14 +790,20 @@ try {
   await ev(nasTab, `(() => {
     document.head.append(Object.assign(document.createElement('meta'), { name: 'timeline-save-api', content: '1' }));
     window.__deletedTimeline = null;
+    window.__removedRecent = null;
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, location.href);
       const method = init.method ?? 'GET';
       if (url.pathname === '/api/save/check') return new Response(JSON.stringify({ available: true }), { headers: { 'Content-Type': 'application/json' } });
       if (url.pathname === '/api/timelines' && method === 'GET') return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/recent' && method === 'GET') return new Response(JSON.stringify({ initialized: true, items: [] }), { headers: { 'Content-Type': 'application/json' } });
       if (url.pathname === '/api/timelines/nas-delete-test.timeline' && method === 'DELETE') {
         window.__deletedTimeline = url.pathname;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === '/api/recent/nas-delete-test.timeline' && method === 'DELETE') {
+        window.__removedRecent = url.pathname;
         return new Response(null, { status: 204 });
       }
       return originalFetch(input, init);
@@ -827,7 +833,7 @@ try {
   await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); d.querySelector('input').value = 'DELETE'; d.querySelector('input').dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
   await chrome.until(nasTab, "document.querySelector('dialog[open]')?.textContent.includes('Save changes to NAS delete test?')");
   await ev(nasTab, "document.querySelector('dialog[open] button[value=discard]').click()");
-  check('typed confirmation deletes only the active NAS timeline', await chrome.until(nasTab, "window.__deletedTimeline === '/api/timelines/nas-delete-test.timeline' && !document.querySelector('dialog[open]') && document.getElementById('start').hidden === false"), true);
+  check('typed confirmation deletes only the active NAS timeline and clears its shared Recent entry', await chrome.until(nasTab, "window.__deletedTimeline === '/api/timelines/nas-delete-test.timeline' && window.__removedRecent === '/api/recent/nas-delete-test.timeline' && !document.querySelector('dialog[open]') && document.getElementById('start').hidden === false"), true);
 
   check('no errors in the page', chrome.errors, []);
 } finally {

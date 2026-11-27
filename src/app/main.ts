@@ -24,7 +24,7 @@ import { newTimeline, setupProperties } from './properties';
 import { setupReading } from './reading';
 import { renderShelf } from './shelf';
 import { applyUpdate, canUpdate, checkForUpdate, isPwa, justUpdated, startUpdates, updateState, type UpdateState } from './update';
-import { listRecent, permitted, removeRecent, savedRecent, searchSavedTimelines, type RecentFile } from './recent';
+import { listRecent, listServerRecent, permitted, removeRecent, removeServerRecent, savedRecent, searchSavedTimelines, type RecentFile } from './recent';
 import { closeSession, openFile, rememberPosition, save, showStart, startSession, updateTitle } from './session';
 import { saveSettings, settingsSheet, type Settings } from './settings';
 import { app, emit, on } from './state';
@@ -115,19 +115,17 @@ async function renderSavedTimelines(): Promise<void> {
     return;
   }
   try {
-    const [files, recent] = await Promise.all([listServerTimelines(), listRecent()]);
+    const files = await listServerTimelines();
     savedFiles = files;
-    const recentFiles = savedRecent(files, recent);
-    const recentBox = byId('recent-list');
-    const urls: string[] = [];
-    recentBox.replaceChildren(
-      ...recentFiles.map((file) => {
-        const url = file.cover ? URL.createObjectURL(file.cover) : '';
-        if (url) urls.push(url);
-        return coverCard(file, url);
-      }),
-    );
-    byId('recent').hidden = recentFiles.length === 0;
+    try {
+      renderSharedRecent(await listServerRecent(files), files);
+    } catch (error) {
+      byId('recent-list').replaceChildren(
+        h('p', { class: 'saved-list-error', role: 'status' }, t('start', 'Could not load shared Recent: {error}', { error: String((error as Error).message ?? error) })),
+        h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, t('start', 'Retry')),
+      );
+      byId('recent').hidden = false;
+    }
     renderSavedLibrary();
     section.hidden = false;
   } catch (error) {
@@ -139,6 +137,21 @@ async function renderSavedTimelines(): Promise<void> {
       h('p', { class: 'saved-list-error', role: 'status' }, t('start', 'Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
       h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, t('start', 'Retry')),
     );
+  }
+}
+
+function renderSharedRecent(recent: RecentFile[], files = savedFiles): void {
+  const recentFiles = savedRecent(files, recent);
+  byId('recent-list').replaceChildren(...recentFiles.map((file) => coverCard(file, '')));
+  byId('recent').hidden = recentFiles.length === 0;
+}
+
+async function refreshSharedRecent(): Promise<void> {
+  if (!serverSaveAvailable() || byId('start').hidden || document.hidden) return;
+  try {
+    renderSharedRecent(await listServerRecent(savedFiles));
+  } catch {
+    // Keep the last good list visible through a brief NAS connection interruption.
   }
 }
 
@@ -213,9 +226,7 @@ async function deleteOpenTimeline(): Promise<void> {
     return;
   }
 
-  for (const recent of await listRecent().catch(() => [])) {
-    if (recent.name === session.serverFile!.name) await removeRecent(recent.key).catch(() => undefined);
-  }
+  await removeServerRecent(session.serverFile!.name).catch(() => undefined);
   showStart();
   toast(t('menu', 'Deleted {name}.', { name: title }));
 }
@@ -265,8 +276,13 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
       title: t('start', 'Remove from Recent'),
       'aria-label': t('start', 'Remove {name} from Recent', { name: file.name }),
       onclick: async () => {
-        await removeRecent(file.key);
-        refreshRecentView();
+        try {
+          if (serverSaveAvailable() && file.server) await removeServerRecent(file.name);
+          else await removeRecent(file.key);
+          refreshRecentView();
+        } catch (error) {
+          toast(t('start', 'Could not remove {name} from Recent: {error}', { name: file.name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+        }
       },
       text: '×',
     }),
@@ -610,6 +626,11 @@ function start(): void {
       void renderShelf();
     }
   });
+  if (serverSaveAvailable()) {
+    window.addEventListener('focus', () => void refreshSharedRecent());
+    document.addEventListener('visibilitychange', () => void refreshSharedRecent());
+    window.setInterval(() => void refreshSharedRecent(), 30_000);
+  }
   on('language', () => { if (!serverSaveAvailable()) void renderShelf(); });
   on('opened', () => updateScaleLabel());
   if (embedded) void openEmbedded(embedded);

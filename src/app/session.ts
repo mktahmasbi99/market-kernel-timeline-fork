@@ -14,7 +14,7 @@ import { checkServerTitle, deliver, FileError, fileNameFor, pickSaveFile, PICKER
 import { newDocId } from '../core/templates';
 import { ImageStore } from './images';
 import { applyStyle } from './look';
-import { addRecent, dropDraft, loadDraft, permitted, removeRecent, saveDraft } from './recent';
+import { addRecent, addServerRecent, dropDraft, loadDraft, permitted, removeRecent, saveDraft } from './recent';
 import { recall, remember } from './settings';
 import { app, emit, type Session } from './state';
 import { confirmDialog, dialog, toast } from './ui';
@@ -177,21 +177,19 @@ function showWarnings(warnings: Warning[]): void {
 async function rememberRecent(session: Session): Promise<void> {
   const doc = session.doc;
   const [lo, hi] = extentOf(doc);
-  const cover = doc.cover ? (await session.store.bytes(doc.cover)).thumb ?? undefined : undefined;
   const open = doc.items.some((i) => i.end && 'now' in i.end);
   const span = doc.items.length ? formatRange({ y: dateOf(lo).y }, open ? { now: true } : { y: dateOf(hi - 1).y }) : '';
-  await addRecent({
-    key: draftKey(doc, session.name),
-    name: session.name,
-    title: doc.title,
-    kind: doc.meta.kind,
-    span,
-    items: doc.items.length,
-    opened: Date.now(),
-    handle: session.handle ?? undefined,
-    server: !!session.serverFile,
-    cover,
-  });
+  if (serverSaveAvailable()) {
+    if (!session.serverFile) return;
+    try {
+      await addServerRecent({ name: session.serverFile.name, title: doc.title, kind: doc.meta.kind, span, items: doc.items.length });
+    } catch (error) {
+      toast(t('files', 'Could not sync Recent to the NAS: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error' });
+    }
+    return;
+  }
+  const cover = doc.cover ? (await session.store.bytes(doc.cover)).thumb ?? undefined : undefined;
+  await addRecent({ key: draftKey(doc, session.name), name: session.name, title: doc.title, kind: doc.meta.kind, span, items: doc.items.length, opened: Date.now(), handle: session.handle ?? undefined, cover });
 }
 
 async function offerDraft(session: Session): Promise<void> {

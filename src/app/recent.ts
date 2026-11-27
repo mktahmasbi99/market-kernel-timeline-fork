@@ -1,14 +1,4 @@
-/**
- * What the browser remembers between visits, in IndexedDB:
- *
- * - recent files: the File System Access handle (never the contents), with what the
- *   start screen shows — title, kind, extent, item count, the cover's small thumb;
- * - recovery drafts: the JSON and the images added since the last save, offered on
- *   the next open when a session ended unsaved and the file could not be written.
- *
- * Every call fails quietly: without IndexedDB (a private window) there is simply
- * nothing to remember.
- */
+/** Browser-local recent files for standalone use, and recovery drafts for all modes. */
 
 import type { NewImage } from './images';
 
@@ -27,10 +17,64 @@ export interface RecentFile {
   cover?: Blob;
 }
 
+export interface SharedRecent {
+  name: string;
+  title: string;
+  kind: string;
+  span: string;
+  items: number;
+  opened: number;
+}
+
 /** Only show recent entries that still name saved server files; listRecent supplies newest first. */
 export function savedRecent(files: { name: string }[], recent: RecentFile[]): RecentFile[] {
   const names = new Set(files.map((file) => file.name));
   return recent.filter((file) => names.has(file.name) && (file.server || !file.handle)).sort((a, b) => b.opened - a.opened).slice(0, 5);
+}
+
+interface SharedRecentResponse {
+  initialized: boolean;
+  items: SharedRecent[];
+}
+
+async function serverRecent(path = '/api/recent', init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, { ...init, credentials: 'same-origin' });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response;
+}
+
+/** The NAS keeps the authoritative index; migrate this browser's old entries once if it has none yet. */
+export async function listServerRecent(files: { name: string }[]): Promise<RecentFile[]> {
+  let state = (await (await serverRecent()).json()) as SharedRecentResponse;
+  if (!state.initialized) {
+    const names = new Set(files.map((file) => file.name));
+    const legacy = (await listRecent())
+      .filter((file) => names.has(file.name) && (file.server || !file.handle))
+      .sort((a, b) => b.opened - a.opened)
+      .slice(0, MAX_RECENT)
+      .map(({ name, title, kind, span, items, opened }) => ({ name, title, kind, span, items, opened }));
+    await serverRecent('/api/recent/migrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: legacy }),
+    });
+    state = (await (await serverRecent()).json()) as SharedRecentResponse;
+  }
+  return state.items.map((file) => ({ ...file, key: `server:${file.name}`, server: true }));
+}
+
+/** Updates a timeline's shared recency on open or save. The NAS supplies the timestamp. */
+export async function addServerRecent(file: Omit<SharedRecent, 'opened'>): Promise<void> {
+  await serverRecent('/api/recent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(file),
+  });
+}
+
+/** Removes the entry for every browser without deleting its timeline file. */
+export async function removeServerRecent(name: string): Promise<void> {
+  await serverRecent(`/api/recent/${encodeURIComponent(name)}`, { method: 'DELETE' });
 }
 
 /** Match titles and order the full NAS library alphabetically. */
