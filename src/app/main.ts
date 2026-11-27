@@ -28,7 +28,7 @@ import { listRecent, permitted, removeRecent, savedRecent, searchSavedTimelines,
 import { closeSession, openFile, rememberPosition, save, showStart, startSession, updateTitle } from './session';
 import { saveSettings, settingsSheet, type Settings } from './settings';
 import { app, emit, on } from './state';
-import { confirmDialog, dialog, menu, toast, type MenuItem } from './ui';
+import { dialog, menu, toast, type MenuItem } from './ui';
 import { Strip } from './view';
 
 /* ------------------------------------------------------------------ *
@@ -173,53 +173,51 @@ async function openSavedTimeline(name: string): Promise<void> {
   }
 }
 
-async function manageSavedTimelines(): Promise<void> {
-  const body = h('div', { class: 'saved-management' });
-  const refresh = async (): Promise<void> => {
-    body.replaceChildren(h('p', { class: 'toggle-hint' }, t('settings', 'Loading saved timelines…')));
-    try {
-      const files = await listServerTimelines();
-      if (!files.length) {
-        body.replaceChildren(h('p', { class: 'toggle-hint' }, t('settings', 'There are no saved timelines on this NAS.')));
-        return;
-      }
-      body.replaceChildren(...files.map((file) => {
-        const isOpen = app.session?.serverFile?.name === file.name;
-        const row = h(
-          'div',
-          { class: 'saved-manage-row' },
-          h('div', {}, h('strong', {}, file.title), h('span', { class: 'cover-name' }, file.name), isOpen ? h('span', { class: 'toggle-hint' }, t('settings', 'Close this timeline before deleting it.')) : null),
-          h('button', {
-            class: 'button button--danger',
-            type: 'button',
-            disabled: isOpen,
-            onclick: async () => {
-              if (!(await confirmDialog(t('settings', 'Delete timeline permanently?'), t('settings', 'Delete {name} from the NAS timelines folder? This cannot be undone.', { name: file.title }), t('settings', 'Delete permanently'), t('ui', 'Cancel'), true))) return;
-              try {
-                await deleteServerTimeline(file);
-                for (const recent of await listRecent()) if (recent.name === file.name) await removeRecent(recent.key);
-                toast(t('settings', 'Deleted {name}.', { name: file.title }));
-                void renderRecent();
-                void renderSavedTimelines();
-                await refresh();
-              } catch (error) {
-                toast(t('settings', 'Could not delete {name}: {error}', { name: file.title, error: String((error as Error).message ?? error) }), { kind: 'error' });
-                await refresh();
-              }
-            },
-          }, t('settings', 'Delete')),
-        );
-        return row;
-      }));
-    } catch (error) {
-      body.replaceChildren(
-        h('p', { class: 'saved-list-error', role: 'status' }, t('settings', 'Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
-        h('button', { class: 'button', type: 'button', onclick: () => void refresh() }, t('settings', 'Retry')),
-      );
-    }
-  };
-  void refresh();
-  await dialog({ title: t('settings', 'Manage saved timelines'), body, buttons: [{ label: t('ui', 'Done'), value: 'done', primary: true }] });
+async function deleteOpenTimeline(): Promise<void> {
+  const session = app.session;
+  if (!session?.serverFile || app.readOnly) return;
+
+  const input = h('input', { class: 'field-input', type: 'text', autofocus: true, autocomplete: 'off', spellcheck: 'false', 'aria-label': t('menu', 'Type DELETE to confirm') });
+  const error = h('p', { class: 'field-hint', role: 'status', 'aria-live': 'polite', hidden: true });
+  input.addEventListener('input', () => {
+    if (input.value === 'DELETE') error.hidden = true;
+  });
+  const result = await dialog({
+    title: t('menu', 'Delete timeline?'),
+    body: h(
+      'div',
+      {},
+      h('p', { class: 'dialog-text' }, t('menu', 'Permanently delete {name} from the NAS? This cannot be undone.', { name: session.doc.title })),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, t('menu', 'Type DELETE to confirm')), input),
+      error,
+    ),
+    buttons: [
+      { label: t('ui', 'Cancel'), value: 'cancel' },
+      { label: t('menu', 'Delete permanently'), value: 'delete', primary: true, danger: true },
+    ],
+    check: (value) => {
+      if (value !== 'delete' || input.value === 'DELETE') return true;
+      error.textContent = t('menu', 'Type DELETE exactly to confirm deletion.');
+      error.hidden = false;
+      return false;
+    },
+  });
+  if (result !== 'delete' || !(await closeSession())) return;
+
+  const title = session.doc.title;
+  try {
+    await deleteServerTimeline(session.serverFile!);
+  } catch (error) {
+    showStart();
+    toast(t('menu', 'Could not delete {name}: {error}', { name: title, error: String((error as Error).message ?? error) }), { kind: 'error' });
+    return;
+  }
+
+  for (const recent of await listRecent().catch(() => [])) {
+    if (recent.name === session.serverFile!.name) await removeRecent(recent.key).catch(() => undefined);
+  }
+  showStart();
+  toast(t('menu', 'Deleted {name}.', { name: title }));
 }
 
 function coverCard(file: RecentFile, url: string): HTMLElement {
@@ -351,6 +349,7 @@ function moreMenu(): void {
     { label: t('menu', 'Close'), run: () => void closeSession().then((ok) => ok && showStart()), separator: true },
   ];
   if (!serverSaveAvailable()) items.splice(3, 0, { label: t('menu', 'Save as…'), run: () => void save(true) });
+  if (serverSaveAvailable() && session.serverFile) items.push({ label: t('menu', 'Delete timeline'), run: () => void deleteOpenTimeline(), separator: true });
   menu(byId('more'), items);
 }
 
@@ -601,7 +600,7 @@ function start(): void {
   setupMusic((on) => updateSettings({ music: on }));
   setupProperties();
   setupInfo();
-  on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, manageSaved: serverSaveAvailable() ? () => void manageSavedTimelines() : undefined, readOnly: app.readOnly }));
+  on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, readOnly: app.readOnly }));
   byId('start-settings').addEventListener('click', () => emit('settings'));
   byId<HTMLInputElement>('library-search').addEventListener('input', renderSavedLibrary);
   on('start', () => {

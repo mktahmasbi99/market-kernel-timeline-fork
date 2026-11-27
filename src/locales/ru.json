@@ -251,6 +251,14 @@
     "Print or save as PDF": "Печать или сохранение в PDF",
     "Settings": "Настройки",
     "Close": "Закрыть",
+    "Delete timeline": "Удалить хронологию",
+    "Delete timeline?": "Удалить хронологию?",
+    "Permanently delete {name} from the NAS? This cannot be undone.": "Безвозвратно удалить «{name}» с NAS? Это действие нельзя отменить.",
+    "Type DELETE to confirm": "Введите DELETE для подтверждения",
+    "Type DELETE exactly to confirm deletion.": "Для подтверждения введите DELETE точно так же.",
+    "Delete permanently": "Удалить безвозвратно",
+    "Deleted {name}.": "«{name}» удалена.",
+    "Could not delete {name}: {error}": "Не удалось удалить «{name}»: {error}",
     "About Timeline": "О программе"
   },
   "update": {
@@ -265,18 +273,6 @@
     "Updated to {version}": "Обновлено до {version}"
   },
   "settings": {
-    "Manage saved timelines": "Управление сохранёнными хронологиями",
-    "Loading saved timelines…": "Загружаю сохранённые хронологии…",
-    "There are no saved timelines on this NAS.": "На этом NAS пока нет сохранённых хронологий.",
-    "Close this timeline before deleting it.": "Закройте эту хронологию, прежде чем удалять её.",
-    "Delete timeline permanently?": "Удалить хронологию безвозвратно?",
-    "Delete {name} from the NAS timelines folder? This cannot be undone.": "Безвозвратно удалить «{name}» из папки хронологий NAS? Это действие нельзя отменить.",
-    "Delete permanently": "Удалить безвозвратно",
-    "Deleted {name}.": "«{name}» удалена.",
-    "Could not delete {name}: {error}": "Не удалось удалить «{name}»: {error}",
-    "Could not load saved timelines: {error}": "Не удалось загрузить сохранённые хронологии: {error}",
-    "Retry": "Повторить",
-    "Delete": "Удалить",
     "Version": "Версия",
     "Language": "Язык",
     "As in the system": "Как в системе",

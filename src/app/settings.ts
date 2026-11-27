@@ -98,13 +98,11 @@ export interface SettingsSheetOptions {
   change(next: Partial<Settings>): void;
   /** The PWA's version line and Update button; absent in the single file. */
   extra?: () => Node | null;
-  /** Self-hosted mounted timelines: open their list and delete files. */
-  manageSaved?: () => void;
   /** An exported page: nothing is saved there, automatically or not. */
   readOnly?: boolean;
 }
 
-export async function settingsSheet({ settings, change, extra, manageSaved, readOnly = false }: SettingsSheetOptions): Promise<void> {
+export async function settingsSheet({ settings, change, extra, readOnly = false }: SettingsSheetOptions): Promise<void> {
   const select = <K extends 'language' | 'theme'>(key: K, label: string, options: [Settings[K], string][]) => {
     const el = h('select', { class: 'field-input', id: `setting-${key}` }, ...options.map(([value, text]) => h('option', { value: String(value), selected: settings[key] === value }, text)));
     el.addEventListener('change', () => change({ [key]: el.value } as Partial<Settings>));
@@ -132,7 +130,6 @@ export async function settingsSheet({ settings, change, extra, manageSaved, read
     toggle('secondRuler', t('settings', 'Show the second ruler'), t('settings', 'Years from the file’s anchor: since a founding, a first flight, a birth.')),
     toggle('reduceMotion', t('settings', 'Reduce motion'), t('settings', 'Jump instead of gliding; no inertia.')),
     toggle('music', t('settings', 'Play background music'), t('settings', 'When a timeline has music of its own. The speaker in the toolbar turns it off and on too.')),
-    manageSaved ? h('button', { class: 'button', type: 'button', onclick: manageSaved }, t('settings', 'Manage saved timelines')) : null,
     extra?.() ?? null,
   );
   await dialog({ title: t('settings', 'Settings'), body, buttons: [{ label: t('ui', 'Done'), value: 'done', primary: true }], className: 'dialog--settings' });

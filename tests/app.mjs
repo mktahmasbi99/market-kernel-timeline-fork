@@ -30,6 +30,8 @@ if (!existsSync(page)) {
 const work = await mkdtemp(join(tmpdir(), 'timeline-app-'));
 const samplePath = join(work, 'flight.timeline');
 await writeFile(samplePath, await sampleTimeline());
+const deletePath = join(work, 'nas-delete-test.timeline');
+await writeFile(deletePath, await sampleTimeline({ title: 'NAS delete test', meta: { id: 'nas-delete-test' } }));
 const bigPath = join(work, 'big.timeline');
 await writeFile(bigPath, await bigTimeline(1000, 500));
 
@@ -781,6 +783,51 @@ try {
   await shot(tab, '04-phone-dark');
   await chrome.viewport(tab, { width: 1280, height: 800 });
   await chrome.send('Emulation.setEmulatedMedia', { features: [] }, tab);
+
+  // The self-hosted editor deletes only its open NAS file, with an explicit typed confirmation.
+  const nasTab = await openTab(`${origin}/timeline.html`);
+  await chrome.until(nasTab, "document.documentElement.dataset.ready === 'true'");
+  await ev(nasTab, `(() => {
+    document.head.append(Object.assign(document.createElement('meta'), { name: 'timeline-save-api', content: '1' }));
+    window.__deletedTimeline = null;
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      const method = init.method ?? 'GET';
+      if (url.pathname === '/api/save/check') return new Response(JSON.stringify({ available: true }), { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/timelines' && method === 'GET') return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/timelines/nas-delete-test.timeline' && method === 'DELETE') {
+        window.__deletedTimeline = url.pathname;
+        return new Response(null, { status: 204 });
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  await chrome.click(nasTab, '#start-settings');
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open] #setting-language')");
+  check('Settings no longer offers manage saved timelines', await ev(nasTab, "!document.querySelector('dialog[open]')?.textContent.includes('Manage saved timelines')"), true);
+  await ev(nasTab, "document.querySelector('dialog[open] .button--primary').click()");
+  await openViaInput(nasTab, deletePath);
+  check('NAS delete fixture opens cleanly', await chrome.until(nasTab, "timeline.session?.doc.title === 'NAS delete test'"), true);
+  await ev(nasTab, "timeline.session.serverFile = { name: 'nas-delete-test.timeline', revision: 'test-revision' }");
+  await chrome.click(nasTab, '#more');
+  check('Delete is last in the open saved timeline menu', await ev(nasTab, "[...document.querySelectorAll('.menu-item')].slice(-2).map(b => b.textContent.trim())"), ['Close', 'Delete timeline']);
+  await ev(nasTab, "[...document.querySelectorAll('.menu-item')].at(-1).click()");
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open] input[aria-label=\"Type DELETE to confirm\"]')");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); const i = d.querySelector('input'); i.value = 'delete'; i.dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  check('wrong confirmation text keeps the dialog open with an error', await chrome.until(nasTab, "!!document.querySelector('dialog[open] [role=status]')?.textContent"), true);
+  await ev(nasTab, "timeline.session.history.markDirty()");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); const i = d.querySelector('input'); i.value = 'DELETE'; i.dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  await chrome.until(nasTab, "document.querySelector('dialog[open]')?.textContent.includes('Save changes to NAS delete test?')");
+  await ev(nasTab, "document.querySelector('dialog[open] button[value=cancel]').click()");
+  check('canceling the unsaved-changes prompt leaves the timeline open and undeleted', await ev(nasTab, "timeline.session?.serverFile?.name === 'nas-delete-test.timeline' && window.__deletedTimeline === null"), true);
+  await chrome.click(nasTab, '#more');
+  await ev(nasTab, "[...document.querySelectorAll('.menu-item')].at(-1).click()");
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open] input[aria-label=\"Type DELETE to confirm\"]')");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); d.querySelector('input').value = 'DELETE'; d.querySelector('input').dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  await chrome.until(nasTab, "document.querySelector('dialog[open]')?.textContent.includes('Save changes to NAS delete test?')");
+  await ev(nasTab, "document.querySelector('dialog[open] button[value=discard]').click()");
+  check('typed confirmation deletes only the active NAS timeline', await chrome.until(nasTab, "window.__deletedTimeline === '/api/timelines/nas-delete-test.timeline' && !document.querySelector('dialog[open]') && document.getElementById('start').hidden === false"), true);
 
   check('no errors in the page', chrome.errors, []);
 } finally {
