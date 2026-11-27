@@ -108,7 +108,7 @@ export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSys
   if (warnings.length) showWarnings(warnings);
   // An exported page is not the editor: it neither joins the recent files nor picks up the editor's drafts.
   if (!app.readOnly) {
-    if (archive || handle) void rememberRecent(session);
+    if (archive || handle) await rememberRecent(session);
     await offerDraft(session);
   }
   emit('opened');
@@ -323,7 +323,7 @@ export async function save(as = false): Promise<boolean> {
     if (previousServerName && previousServerName !== session.serverFile?.name) {
       await removeRecent(draftKey(session.doc, previousServerName));
     }
-    void rememberRecent(session);
+    await rememberRecent(session);
     const size = sizeText(result.bytes);
     toast(
       result.dropped

@@ -128,7 +128,7 @@ try {
   await ev(tab, "document.getElementById('update-button').click()");
   check('the new version is found and waits', await chrome.until(tab, "document.querySelector('.update-status')?.textContent.includes('9.9.1')", 15000), true);
   check('the old worker still serves', await ev(tab, "navigator.serviceWorker.getRegistration().then(r => !!r.waiting)"), true);
-  check('the start screen says so too', await ev(tab, "!document.getElementById('update-note').hidden"), true);
+  check('the start screen shows a fixed top update banner', await ev(tab, "(() => { const n = document.getElementById('update-note'); return !n.hidden && getComputedStyle(n).position === 'fixed' && n.getBoundingClientRect().top < 20 && n.querySelector('button')?.textContent === 'Restart to update'; })()"), true);
   await ev(tab, "document.getElementById('update-button').click()");
   check('Update reloads into the new worker', await chrome.until(tab, "document.documentElement.dataset.ready === 'true' && [...document.querySelectorAll('.toast')].some(t => t.textContent.startsWith('Updated to'))", 15000), true);
   await sleep(300);

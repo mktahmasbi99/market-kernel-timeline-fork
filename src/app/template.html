@@ -42,17 +42,21 @@
       <div id="shelf-list" class="covers"></div>
     </section>
 
-    <section id="saved-timelines" class="recent" hidden aria-labelledby="saved-timelines-title">
-      <h2 id="saved-timelines-title" class="section-title" data-i18n="start">Saved on this NAS</h2>
-      <div id="saved-timelines-list" class="covers"></div>
-    </section>
-
     <section id="recent" class="recent" hidden aria-labelledby="recent-title">
       <h2 id="recent-title" class="section-title" data-i18n="start">Recent</h2>
       <div id="recent-list" class="covers"></div>
     </section>
 
-    <p id="update-note" class="update-note" hidden></p>
+    <section id="saved-timelines" class="recent" hidden aria-labelledby="saved-timelines-title">
+      <div class="library-heading">
+        <h2 id="saved-timelines-title" class="section-title" data-i18n="start">Library</h2>
+        <label class="library-search-label">
+          <span class="visually-hidden" data-i18n="start">Search library</span>
+          <input id="library-search" class="library-search" type="search" placeholder="Search timelines…" aria-label="Search library" data-i18n-attr="start">
+        </label>
+      </div>
+      <div id="saved-timelines-list" class="covers"></div>
+    </section>
 
     <footer class="start-about">
       <p data-i18n="start">
@@ -65,6 +69,8 @@
     </footer>
   </div>
 </main>
+
+<div id="update-note" class="update-banner" role="status" aria-live="polite" hidden></div>
 
 <!-- ============================== Timeline ============================== -->
 <div id="app" class="app" hidden>

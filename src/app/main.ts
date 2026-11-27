@@ -24,7 +24,7 @@ import { newTimeline, setupProperties } from './properties';
 import { setupReading } from './reading';
 import { renderShelf } from './shelf';
 import { applyUpdate, canUpdate, checkForUpdate, isPwa, justUpdated, startUpdates, updateState, type UpdateState } from './update';
-import { listRecent, permitted, removeRecent, type RecentFile } from './recent';
+import { listRecent, permitted, removeRecent, savedRecent, searchSavedTimelines, type RecentFile } from './recent';
 import { closeSession, openFile, rememberPosition, save, showStart, startSession, updateTitle } from './session';
 import { saveSettings, settingsSheet, type Settings } from './settings';
 import { app, emit, on } from './state';
@@ -102,25 +102,51 @@ async function renderRecent(): Promise<void> {
   byId('recent').hidden = list.length === 0;
 }
 
+function refreshRecentView(): void {
+  if (serverSaveAvailable()) void renderSavedTimelines();
+  else void renderRecent();
+}
+
 async function renderSavedTimelines(): Promise<void> {
   const section = byId('saved-timelines');
-  const box = byId('saved-timelines-list');
   if (!serverSaveAvailable()) {
     section.hidden = true;
-    box.replaceChildren();
+    byId('saved-timelines-list').replaceChildren();
     return;
   }
   try {
-    const files = await listServerTimelines();
-    box.replaceChildren(...files.map(savedTimelineCard));
-    section.hidden = files.length === 0;
-  } catch (error) {
+    const [files, recent] = await Promise.all([listServerTimelines(), listRecent()]);
+    savedFiles = files;
+    const recentFiles = savedRecent(files, recent);
+    const recentBox = byId('recent-list');
+    const urls: string[] = [];
+    recentBox.replaceChildren(
+      ...recentFiles.map((file) => {
+        const url = file.cover ? URL.createObjectURL(file.cover) : '';
+        if (url) urls.push(url);
+        return coverCard(file, url);
+      }),
+    );
+    byId('recent').hidden = recentFiles.length === 0;
+    renderSavedLibrary();
     section.hidden = false;
-    box.replaceChildren(
+  } catch (error) {
+    savedFiles = [];
+    section.hidden = false;
+    byId('recent').hidden = true;
+    byId('recent-list').replaceChildren();
+    byId('saved-timelines-list').replaceChildren(
       h('p', { class: 'saved-list-error', role: 'status' }, t('start', 'Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
       h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, t('start', 'Retry')),
     );
   }
+}
+
+let savedFiles: SavedTimeline[] = [];
+
+function renderSavedLibrary(): void {
+  const query = byId<HTMLInputElement>('library-search').value;
+  byId('saved-timelines-list').replaceChildren(...searchSavedTimelines(savedFiles, query).map(savedTimelineCard));
 }
 
 function savedTimelineCard(file: SavedTimeline): HTMLElement {
@@ -221,7 +247,7 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
     } catch {
       toast(t('start', '{name} is no longer where it was.', { name: file.name }), { kind: 'error' });
       await removeRecent(file.key);
-      void renderRecent();
+      refreshRecentView();
     }
   };
   return h(
@@ -242,7 +268,7 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
       'aria-label': t('start', 'Remove {name} from Recent', { name: file.name }),
       onclick: async () => {
         await removeRecent(file.key);
-        void renderRecent();
+        refreshRecentView();
       },
       text: '×',
     }),
@@ -478,7 +504,7 @@ function setupUpdates(): void {
     const note = byId('update-note');
     note.hidden = state.kind !== 'ready';
     if (state.kind === 'ready') {
-      note.replaceChildren(updateText(state), ' ', h('button', { class: 'link-button', type: 'button', onclick: () => void update() }, t('update', 'Update')));
+      note.replaceChildren(updateText(state), ' ', h('button', { class: 'update-banner-action button button--primary', type: 'button', onclick: () => void update() }, t('update', 'Restart to update')));
     }
     byId('more').classList.toggle('has-update', state.kind === 'ready');
     emit('update');
@@ -577,13 +603,15 @@ function start(): void {
   setupInfo();
   on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, manageSaved: serverSaveAvailable() ? () => void manageSavedTimelines() : undefined, readOnly: app.readOnly }));
   byId('start-settings').addEventListener('click', () => emit('settings'));
+  byId<HTMLInputElement>('library-search').addEventListener('input', renderSavedLibrary);
   on('start', () => {
-    void renderRecent();
-    void renderShelf();
     void renderSavedTimelines();
+    if (!serverSaveAvailable()) {
+      void renderRecent();
+      void renderShelf();
+    }
   });
-  // The shelf shows each chronology in the interface's language.
-  on('language', () => void renderShelf());
+  on('language', () => { if (!serverSaveAvailable()) void renderShelf(); });
   on('opened', () => updateScaleLabel());
   if (embedded) void openEmbedded(embedded);
   else {

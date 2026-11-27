@@ -27,6 +27,20 @@ export interface RecentFile {
   cover?: Blob;
 }
 
+/** Only show recent entries that still name saved server files; listRecent supplies newest first. */
+export function savedRecent(files: { name: string }[], recent: RecentFile[]): RecentFile[] {
+  const names = new Set(files.map((file) => file.name));
+  return recent.filter((file) => names.has(file.name) && (file.server || !file.handle)).sort((a, b) => b.opened - a.opened).slice(0, 5);
+}
+
+/** Match titles and order the full NAS library alphabetically. */
+export function searchSavedTimelines<T extends { name: string; title: string }>(files: T[], query: string): T[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return files
+    .filter((file) => file.title.toLocaleLowerCase().includes(needle))
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.name.localeCompare(b.name));
+}
+
 export interface Draft {
   key: string;
   name: string;
