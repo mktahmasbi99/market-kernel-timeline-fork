@@ -35,18 +35,8 @@ function titleKey(title) {
   return title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
 }
 
-function filenameForTitle(title) {
-  const base = title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
-  let slug = '';
-  let bytes = 0;
-  for (const character of base) {
-    const size = Buffer.byteLength(character);
-    if (bytes + size > 180) break;
-    slug += character;
-    bytes += size;
-  }
-  return `${slug.replace(/-+$/g, '') || 'timeline'}.timeline`;
-}
+const isUuidName = (name) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.timeline$/i.test(name);
+const migrationPath = resolve(saveDir, '.timeline-uuid-migration.json');
 
 async function readRange(file, offset, length) {
   const data = Buffer.alloc(length);
@@ -108,10 +98,8 @@ async function timelineTitle(path) {
 
 async function titleConflict(title, exceptName) {
   const wantedTitle = titleKey(title);
-  const wantedName = filenameForTitle(title);
   for (const name of await readdir(saveDir).catch((error) => error.code === 'ENOENT' ? [] : Promise.reject(error))) {
     if (!name.toLowerCase().endsWith('.timeline') || name === exceptName) continue;
-    if (name === wantedName) return true;
     const path = resolve(saveDir, name);
     try {
       if (!(await lstat(path)).isFile()) continue;
@@ -121,6 +109,53 @@ async function titleConflict(title, exceptName) {
     }
   }
   return false;
+}
+
+async function migrateUuidNames() {
+  await mkdir(saveDir, { recursive: true });
+  let journal = {};
+  try { journal = JSON.parse(await readFile(migrationPath, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.entries(journal).some(([oldName, newName]) =>
+    !/^[\p{L}\p{N}][\p{L}\p{N}._-]*\.timeline$/u.test(oldName) || !isUuidName(newName))) {
+    throw new Error('The NAS UUID migration journal is invalid.');
+  }
+  const saveJournal = async () => {
+    const temporary = `${migrationPath}.${randomUUID()}.tmp`;
+    try { await writeFile(temporary, JSON.stringify(journal), { flag: 'wx', mode: 0o600 }); await rename(temporary, migrationPath); }
+    finally { await rm(temporary, { force: true }).catch(() => undefined); }
+  };
+  for (const name of await readdir(saveDir)) {
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}._-]*\.timeline$/u.test(name) || isUuidName(name)) continue;
+    if (!journal[name]) journal[name] = `${randomUUID()}.timeline`;
+  }
+  await saveJournal();
+  for (const [oldName] of Object.entries(journal)) {
+    const oldPath = resolve(saveDir, oldName);
+    let exists = true;
+    try { await lstat(oldPath); }
+    catch (error) { if (error.code === 'ENOENT') exists = false; else throw error; }
+    if (exists) {
+      let targetExists = true;
+      try { await lstat(resolve(saveDir, journal[oldName])); }
+      catch (error) { if (error.code === 'ENOENT') targetExists = false; else throw error; }
+      if (targetExists) {
+        journal[oldName] = `${randomUUID()}.timeline`;
+        await saveJournal();
+      }
+      await rename(oldPath, resolve(saveDir, journal[oldName]));
+    }
+    const migratedName = journal[oldName];
+    await updateRecentIndex(async () => {
+      const current = await readRecentIndex();
+      if (current?.some((entry) => entry.name === oldName)) {
+        await writeRecentIndex(current.map((entry) => entry.name === oldName ? { ...entry, name: migratedName } : entry));
+      }
+    });
+    delete journal[oldName];
+    await saveJournal();
+  }
+  await rm(migrationPath, { force: true });
 }
 
 function sameOrigin(req) {
@@ -151,10 +186,6 @@ async function digest(path) {
   return `"${hash.digest('hex')}"`;
 }
 
-function timelineRevision(info) {
-  return `${info.dev}-${info.ino}-${info.size}-${info.mtimeNs}`;
-}
-
 async function savedTimelines() {
   const names = await readdir(saveDir).catch((error) => error.code === 'ENOENT' ? [] : Promise.reject(error));
   const files = [];
@@ -166,7 +197,7 @@ async function savedTimelines() {
       if (!info.isFile()) continue;
       let title = name.slice(0, -'.timeline'.length);
       try { title = await timelineTitle(path); } catch { /* Keep damaged archives visible so they can be removed. */ }
-      files.push({ name, title, revision: timelineRevision(info) });
+      files.push({ name, title, revision: await digest(path) });
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
@@ -281,7 +312,7 @@ async function removeTimeline(res, name, expectedRevision) {
       throw error;
     }
     if (!info.isFile()) throw Object.assign(new Error('Not a regular timeline file.'), { statusCode: 400 });
-    if (timelineRevision(info) !== expectedRevision) throw Object.assign(new Error('This file changed since the list was loaded. Refresh the list and try again.'), { statusCode: 409, code: 'revision-conflict' });
+    if (await digest(path) !== expectedRevision) throw Object.assign(new Error('This file changed since it was opened. Reopen it and try again.'), { statusCode: 409, code: 'revision-conflict' });
     await rm(path);
   });
   writes = operation.catch(() => undefined);
@@ -319,7 +350,7 @@ async function publish(req, res, oldName) {
     const bytes = await stage(req, temporary);
     if (bytes < 4) return send(res, 400, 'The upload is not a timeline archive.');
     const title = await timelineTitle(temporary);
-    const name = filenameForTitle(title);
+    const name = oldName || `${randomUUID()}.timeline`;
     const destination = resolve(saveDir, name);
     const revision = await digest(temporary);
     let status = 201;
@@ -375,6 +406,7 @@ async function publish(req, res, oldName) {
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
+await migrateUuidNames();
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/save' && req.method === 'GET') return send(res, 200, '{"enabled":true}', { 'Content-Type': 'application/json' });
@@ -453,7 +485,7 @@ createServer(async (req, res) => {
       if (typeof body.title !== 'string' || !body.title.trim()) return send(res, 400, 'A title is required.');
       const except = typeof body.except === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}._-]*\.timeline$/u.test(body.except) ? body.except : undefined;
       await writes;
-      return json(res, 200, { available: !(await titleConflict(body.title, except)), name: filenameForTitle(body.title) });
+      return json(res, 200, { available: !(await titleConflict(body.title, except)) });
     } catch (error) {
       return send(res, error.statusCode || 400, error.message || 'Invalid request.');
     }

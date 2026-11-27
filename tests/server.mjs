@@ -1,4 +1,4 @@
-/** Same-origin self-hosted saves: unique titles, title-derived files, and guarded updates. */
+/** Same-origin self-hosted saves: unique titles, UUID files, and guarded updates. */
 import { spawn } from 'node:child_process';
 import { createServer as createTcpServer } from 'node:net';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -24,7 +24,7 @@ if (!address || typeof address === 'string') throw new Error('Could not reserve 
 const port = address.port;
 await new Promise((resolve) => probe.close(() => resolve()));
 const base = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, [join(root, 'server.mjs')], {
+let child = spawn(process.execPath, [join(root, 'server.mjs')], {
   env: { ...process.env, PORT: String(port), PUBLIC_DIR: publicDir, TIMELINE_SAVE_DIR: saveDir },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
@@ -60,7 +60,7 @@ try {
   check('a new title is available', (await responseJson(await checkTitle('A History'))).available, true);
   const created = await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: first });
   const saved = await responseJson(created);
-  check('save derives a lowercase hyphenated filename', [created.status, saved.name], [201, 'a-history.timeline']);
+  check('new NAS saves use a full UUID filename', [created.status, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.timeline$/i.test(saved.name)], [201, true]);
   const legacyRecent = { name: saved.name, title: 'A History', kind: 'history', span: '1 BC – present', items: 3, opened: 123456789 };
   const migrated = await fetch(`${base}/api/recent/migrate`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [legacyRecent] }) });
   check('existing browser Recent entries migrate to the NAS index once', [migrated.status, (await responseJson(migrated)).initialized], [200, true]);
@@ -76,15 +76,15 @@ try {
   const blockedRead = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`);
   check('server archive reads reject cross-origin requests', blockedRead.status, 403);
   check('title checks ignore case and surrounding whitespace', (await responseJson(await checkTitle('  a HISTORY  '))).available, false);
-  check('different titles that produce the same slug still conflict', (await responseJson(await checkTitle('A-History'))).available, false);
+  check('different titles remain available despite sharing a former filename slug', (await responseJson(await checkTitle('A-History'))).available, true);
   const duplicate = await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: first });
   check('duplicate title saves are rejected', [duplicate.status, (await responseJson(duplicate)).code], [409, 'title-conflict']);
 
   const renamed = await sampleTimeline({ title: 'A New History', meta: { id: 'a-new-history' } });
   const updated = await fetch(`${base}/api/save/${encodeURIComponent(saved.name)}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip', 'If-Match': saved.revision }, body: renamed });
   const current = await responseJson(updated);
-  check('a title edit atomically renames the saved file', [updated.status, current.name, (await readdir(saveDir)).sort()], [200, 'a-new-history.timeline', ['a-new-history.timeline', '.timeline-recent.json'].sort()]);
-  check('renaming a timeline removes its stale shared Recent entry', (await responseJson(await fetch(`${base}/api/recent`, { headers }))).items, []);
+  check('a title edit preserves its UUID filename', [updated.status, current.name, (await readdir(saveDir)).includes(saved.name)], [200, saved.name, true]);
+  check('renaming a timeline keeps its shared Recent entry linked by UUID', (await responseJson(await fetch(`${base}/api/recent`, { headers }))).items.map(({ name, title }) => [name, title]), [[current.name, 'A New History']]);
   const recentResponse = await fetch(`${base}/api/recent`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: current.name, kind: 'history', span: '1000–2026', items: 4 }) });
   const recentEntry = await responseJson(recentResponse);
   check('opening a NAS timeline records a server timestamp and current title', [recentResponse.status, recentEntry.name, recentEntry.title, recentEntry.kind, recentEntry.span, recentEntry.items, recentEntry.opened > 0], [200, current.name, 'A New History', 'history', '1000–2026', 4, true]);
@@ -116,16 +116,34 @@ try {
   check('stale delete preserves the saved archive', (await readFile(join(saveDir, disposableSave.name))).equals(disposable), true);
   check('delete rejects cross-origin mutation', (await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers: { Origin: 'http://elsewhere.test', 'If-Match': deleteEntry.revision } })).status, 403);
   check('delete requires a listed revision', (await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers })).status, 428);
-  const removed = await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers: { ...headers, 'If-Match': deleteEntry.revision } });
-  check('confirmed same-origin delete removes the archive', [removed.status, (await readdir(saveDir)).includes(disposableSave.name)], [204, false]);
+  const openedForDelete = await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { headers });
+  const deleteHash = openedForDelete.headers.get('ETag');
+  await openedForDelete.arrayBuffer();
+  const removed = await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers: { ...headers, 'If-Match': deleteHash } });
+  check('delete accepts the content hash returned when the timeline is opened', [removed.status, (await readdir(saveDir)).includes(disposableSave.name)], [204, false]);
   check('deleted archive disappears from the library listing', (await responseJson(await fetch(`${base}/api/timelines`, { headers }))).some((entry) => entry.name === disposableSave.name), false);
   check('delete rejects invalid timeline filenames', (await fetch(`${base}/api/timelines/not-a-timeline.txt`, { method: 'DELETE', headers: { ...headers, 'If-Match': 'anything' } })).status, 400);
 
   const crossSite = await fetch(`${base}/api/save`, { method: 'POST', headers: { Origin: 'http://elsewhere.test', 'Content-Type': 'application/zip' }, body: first });
   check('cross-origin writes are rejected', crossSite.status, 403);
+
+  child.kill();
+  if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
+  await writeFile(join(saveDir, 'legacy-name.timeline'), await sampleTimeline({ title: 'Legacy Title', meta: { id: 'legacy-title' } }));
+  await writeFile(join(saveDir, '.timeline-recent.json'), JSON.stringify({ version: 1, items: [{ name: 'legacy-name.timeline', title: 'Legacy Title', kind: 'history', span: '', items: 1, opened: 123 }] }));
+  child = spawn(process.execPath, [join(root, 'server.mjs')], {
+    env: { ...process.env, PORT: String(port), PUBLIC_DIR: publicDir, TIMELINE_SAVE_DIR: saveDir },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
+  await waitForServer();
+  const migratedFiles = await responseJson(await fetch(`${base}/api/timelines`, { headers }));
+  const migratedLegacy = migratedFiles.find(({ title }) => title === 'Legacy Title');
+  const migratedRecentIndex = JSON.parse(await readFile(join(saveDir, '.timeline-recent.json'), 'utf8'));
+  check('startup migration renames existing timelines and rewrites Recent references', [!!migratedLegacy && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.timeline$/i.test(migratedLegacy.name), migratedRecentIndex.items[0]?.name], [true, migratedLegacy?.name]);
 } finally {
   child.kill();
-  await once(child, 'exit').catch(() => undefined);
+  if (child.exitCode === null && child.signalCode === null) await once(child, 'exit').catch(() => undefined);
   await rm(temp, { recursive: true, force: true });
 }
 

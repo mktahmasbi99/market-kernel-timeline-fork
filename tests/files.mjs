@@ -1,7 +1,7 @@
 /** Opening and saving a .timeline as the page does, in Node: what opens, what is refused, what a save keeps and drops (Task §3, §6). */
 import { checker, load } from '../tools/load.mjs';
 
-const { readTimeline, timelineBlob, asWritten, fileNameFor, timelineNameForTitle, sizeText, FileError, ImageStore, ZipWriter, memorySink, serializeDoc } = await load('app/files', 'app/images', 'core/zip', 'core/model');
+const { readTimeline, timelineBlob, asWritten, fileNameFor, sizeText, FileError, ImageStore, ZipWriter, memorySink, serializeDoc } = await load('app/files', 'app/images', 'core/zip', 'core/model');
 const { check, done } = checker();
 const enc = new TextEncoder();
 
@@ -72,8 +72,6 @@ check('a document the model refuses says why', await refusal(new File([await zip
 }
 
 check('a file name from the id', [fileNameFor({ meta: { id: 'flight.en' } }), fileNameFor({ meta: { id: 'untitled' } }), fileNameFor({ meta: { id: 'a b/c' } })], ['flight.en.timeline', 'timeline.timeline', 'a-b-c.timeline']);
-check('Docker filenames follow titles with hyphens and Unicode', [timelineNameForTitle(' The History of the World '), timelineNameForTitle('تاریخ جهان'), timelineNameForTitle('---')], ['the-history-of-the-world.timeline', 'تاریخ-جهان.timeline', 'timeline.timeline']);
-check('Docker filename title length stays below the filesystem limit', Buffer.byteLength(timelineNameForTitle('long '.repeat(80))) <= 190, true);
 check('sizes', [sizeText(10), sizeText(640 * 1024), sizeText(12.5 * 1024 * 1024)], ['1 KB', '640 KB', '12.5 MB']);
 
 done('files');

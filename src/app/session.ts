@@ -10,7 +10,7 @@ import { extentOf, parseDoc, serializeDoc, usedImages, type Doc, type Warning } 
 import { pxPerDayOf } from '../core/scale';
 import { blobSource, openZip, rootPrefix } from '../core/zip';
 import { byId, h } from './dom';
-import { checkServerTitle, deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, saveToServer, serverSaveAvailable, ServerConflict, sizeText, timelineBlob, timelineNameForTitle, type Opened, type ServerSave } from './files';
+import { checkServerTitle, deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, saveToServer, serverSaveAvailable, ServerConflict, sizeText, timelineBlob, type Opened, type ServerSave } from './files';
 import { newDocId } from '../core/templates';
 import { ImageStore } from './images';
 import { applyStyle } from './look';
@@ -73,7 +73,6 @@ export async function openFile(file: File, handle: FileSystemFileHandle | null =
         if (!title) return false;
         opened.doc.title = title;
         opened.doc.meta.id = newDocId(title);
-        opened.name = timelineNameForTitle(title);
         renamed = true;
       }
     } catch (error) {
@@ -117,7 +116,7 @@ export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSys
 /** A new document, never saved: Save asks where. */
 export async function openNew(doc: Doc): Promise<boolean> {
   if (app.session && !(await closeSession())) return false;
-  await startSession({ doc, warnings: [], archive: null, prefix: '', name: serverSaveAvailable() ? timelineNameForTitle(doc.title) : fileNameFor(doc) });
+  await startSession({ doc, warnings: [], archive: null, prefix: '', name: fileNameFor(doc) });
   app.session!.history.markDirty();
   return true;
 }
@@ -222,7 +221,7 @@ function stampModified(doc: Doc): void {
   doc.meta.generator = `timeline ${__APP_VERSION__}`;
 }
 
-/** The browser fallback's name; Docker saves derive their own name from the title. */
+/** The browser fallback's name for a download or local save. */
 const savedName = (session: Session): string => (session.remote ? fileNameFor(session.doc) : session.name.replace(/\.(zip|json)$/i, '.timeline'));
 
 async function askUniqueTitle(suggested: string, except?: string): Promise<string | null> {

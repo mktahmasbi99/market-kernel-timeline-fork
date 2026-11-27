@@ -172,20 +172,6 @@ export function fileNameFor(doc: Doc): string {
   return `${base.replace(/[^A-Za-z0-9._-]+/g, '-')}.timeline`;
 }
 
-/** Docker saves follow the visible title, retaining Unicode letters and numbers. */
-export function timelineNameForTitle(title: string): string {
-  const base = title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
-  let slug = '';
-  let bytes = 0;
-  for (const character of base) {
-    const size = encoder.encode(character).length;
-    if (bytes + size > 180) break;
-    slug += character;
-    bytes += size;
-  }
-  return `${slug.replace(/-+$/g, '') || 'timeline'}.timeline`;
-}
-
 /** The self-hosted container offers a same-origin endpoint; Pages and file:// do not. */
 export function serverSaveAvailable(): boolean {
   return typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>('meta[name="timeline-save-api"]')?.content === '1';
@@ -261,7 +247,10 @@ export async function deleteServerTimeline(saved: ServerSave): Promise<void> {
     headers: { 'If-Match': saved.revision },
     credentials: 'same-origin',
   });
-  if (response.status === 409) throw new ServerRevisionConflict();
+  if (response.status === 409) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error || new ServerRevisionConflict().message);
+  }
   if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
 }
 
