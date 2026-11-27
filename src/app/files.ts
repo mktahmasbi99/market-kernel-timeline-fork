@@ -196,6 +196,10 @@ export interface ServerSave {
   revision: string;
 }
 
+export interface SavedTimeline extends ServerSave {
+  title: string;
+}
+
 export class ServerConflict extends Error {
   constructor() {
     super('The timeline title is already used by another saved file.');
@@ -243,6 +247,22 @@ export async function openFromServer(name: string): Promise<{ file: File; saved:
   const saved = { name, revision: response.headers.get('ETag') ?? '' };
   if (!saved.revision) throw new Error('The server did not return a file revision.');
   return { file: new File([await response.blob()], name, { type: 'application/zip' }), saved };
+}
+
+export async function listServerTimelines(): Promise<SavedTimeline[]> {
+  const response = await fetch('/api/timelines', { credentials: 'same-origin' });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function deleteServerTimeline(saved: ServerSave): Promise<void> {
+  const response = await fetch(`/api/timelines/${encodeURIComponent(saved.name)}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': saved.revision },
+    credentials: 'same-origin',
+  });
+  if (response.status === 409) throw new ServerRevisionConflict();
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
 }
 
 function download(blob: Blob, name: string): void {

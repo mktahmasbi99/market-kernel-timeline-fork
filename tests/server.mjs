@@ -48,6 +48,8 @@ const waitForServer = async () => {
 try {
   await waitForServer();
   check('self-hosted HTML advertises automatic saves', (await (await fetch(base)).text()).includes('name="timeline-save-api" content="1"'), true);
+  check('empty mounted folder returns an empty saved-timelines list', await responseJson(await fetch(`${base}/api/timelines`, { headers })), []);
+  check('saved-timelines list rejects cross-origin reads', (await fetch(`${base}/api/timelines`)).status, 403);
 
   const first = await sampleTimeline({ title: 'A History', meta: { id: 'a-history' } });
   const checkTitle = (title, except) => fetch(`${base}/api/save/check`, {
@@ -57,6 +59,9 @@ try {
   const created = await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: first });
   const saved = await responseJson(created);
   check('save derives a lowercase hyphenated filename', [created.status, saved.name], [201, 'a-history.timeline']);
+  const listed = await responseJson(await fetch(`${base}/api/timelines`, { headers }));
+  check('saved archive listing returns its title and delete revision', listed, [{ name: saved.name, title: 'A History', revision: listed[0]?.revision }]);
+  check('saved archive listing provides a revision token', typeof listed[0]?.revision, 'string');
   const fetched = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`, { headers });
   check('saved archives can be reopened from the mounted store', [fetched.status, fetched.headers.get('ETag'), Buffer.from(await fetched.arrayBuffer()).equals(first)], [200, saved.revision, true]);
   const browserFetched = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`, { headers: { 'Sec-Fetch-Site': 'same-origin' } });
@@ -86,6 +91,20 @@ try {
   await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: other });
   const collision = await fetch(`${base}/api/save/${encodeURIComponent(current.name)}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip', 'If-Match': current.revision }, body: other });
   check('updates cannot take another timeline title', [collision.status, (await responseJson(collision)).code], [409, 'title-conflict']);
+
+  const disposable = await sampleTimeline({ title: 'Disposable Timeline', meta: { id: 'disposable-timeline' } });
+  const disposableResponse = await fetch(`${base}/api/save`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: disposable });
+  const disposableSave = await responseJson(disposableResponse);
+  const deleteEntry = (await responseJson(await fetch(`${base}/api/timelines`, { headers }))).find((entry) => entry.name === disposableSave.name);
+  check('delete refuses a stale revision', (await fetch(`${base}/api/timelines/${encodeURIComponent(deleteEntry.name)}`, { method: 'DELETE', headers: { ...headers, 'If-Match': 'stale-revision' } })).status, 409);
+  check('stale delete preserves the saved archive', (await readFile(join(saveDir, disposableSave.name))).equals(disposable), true);
+  check('delete rejects cross-origin mutation', (await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers: { Origin: 'http://elsewhere.test', 'If-Match': deleteEntry.revision } })).status, 403);
+  check('delete requires a listed revision', (await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers })).status, 428);
+  const removed = await fetch(`${base}/api/timelines/${encodeURIComponent(disposableSave.name)}`, { method: 'DELETE', headers: { ...headers, 'If-Match': deleteEntry.revision } });
+  check('confirmed same-origin delete removes the archive', [removed.status, (await readdir(saveDir)).includes(disposableSave.name)], [204, false]);
+  check('deleted archive disappears from the library listing', (await responseJson(await fetch(`${base}/api/timelines`, { headers }))).some((entry) => entry.name === disposableSave.name), false);
+  check('delete rejects invalid timeline filenames', (await fetch(`${base}/api/timelines/not-a-timeline.txt`, { method: 'DELETE', headers: { ...headers, 'If-Match': 'anything' } })).status, 400);
+
   const crossSite = await fetch(`${base}/api/save`, { method: 'POST', headers: { Origin: 'http://elsewhere.test', 'Content-Type': 'application/zip' }, body: first });
   check('cross-origin writes are rejected', crossSite.status, 403);
 } finally {

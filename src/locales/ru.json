@@ -193,6 +193,9 @@
     "That picture is missing from its file.": "Этой картинки нет в её файле."
   },
   "start": {
+    "Saved on this NAS": "Сохранённые на этом NAS",
+    "Could not load saved timelines: {error}": "Не удалось загрузить сохранённые хронологии: {error}",
+    "Retry": "Повторить",
     "This browser cannot reopen files by itself — use Open.": "Этот браузер не умеет сам открывать файлы повторно — нажмите «Открыть».",
     "Could not open {name}: {error}": "Не удалось открыть {name}: {error}",
     "{name} is no longer where it was.": "{name} больше нет там, где он был.",
@@ -202,8 +205,8 @@
       "many": "{count} элементов",
       "other": "{count} элемента"
     },
-    "Forget": "Забыть",
-    "Forget {name}": "Забыть {name}",
+    "Remove from Recent": "Убрать из недавних",
+    "Remove {name} from Recent": "Убрать {name} из недавних",
     "Time runs left to right, things sit on it, you can grab them.": "Время идёт слева направо, на нём стоят события, их можно взять рукой.",
     "Open timeline": "Открыть хронологию",
     "New timeline": "Новая хронология",
@@ -260,6 +263,18 @@
     "Updated to {version}": "Обновлено до {version}"
   },
   "settings": {
+    "Manage saved timelines": "Управление сохранёнными хронологиями",
+    "Loading saved timelines…": "Загружаю сохранённые хронологии…",
+    "There are no saved timelines on this NAS.": "На этом NAS пока нет сохранённых хронологий.",
+    "Close this timeline before deleting it.": "Закройте эту хронологию, прежде чем удалять её.",
+    "Delete timeline permanently?": "Удалить хронологию безвозвратно?",
+    "Delete {name} from the NAS timelines folder? This cannot be undone.": "Безвозвратно удалить «{name}» из папки хронологий NAS? Это действие нельзя отменить.",
+    "Delete permanently": "Удалить безвозвратно",
+    "Deleted {name}.": "«{name}» удалена.",
+    "Could not delete {name}: {error}": "Не удалось удалить «{name}»: {error}",
+    "Could not load saved timelines: {error}": "Не удалось загрузить сохранённые хронологии: {error}",
+    "Retry": "Повторить",
+    "Delete": "Удалить",
     "Version": "Версия",
     "Language": "Язык",
     "As in the system": "Как в системе",

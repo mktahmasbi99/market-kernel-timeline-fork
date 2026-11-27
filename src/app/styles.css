@@ -439,6 +439,43 @@ svg {
   opacity: 0;
 }
 
+.saved-list-error {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.saved-management {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(60vh, 520px);
+  overflow: auto;
+}
+
+.saved-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.saved-manage-row > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.saved-manage-row .cover-name {
+  margin: 0;
+}
+
+.saved-manage-row > .button {
+  flex: 0 0 auto;
+}
+
 .cover:hover .cover-remove,
 .cover-remove:focus-visible {
   opacity: 1;

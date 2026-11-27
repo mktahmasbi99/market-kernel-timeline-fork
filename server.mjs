@@ -149,6 +149,53 @@ async function digest(path) {
   return `"${hash.digest('hex')}"`;
 }
 
+function timelineRevision(info) {
+  return `${info.dev}-${info.ino}-${info.size}-${info.mtimeNs}`;
+}
+
+async function savedTimelines() {
+  const names = await readdir(saveDir).catch((error) => error.code === 'ENOENT' ? [] : Promise.reject(error));
+  const files = [];
+  for (const name of names) {
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}._-]*\.timeline$/u.test(name)) continue;
+    const path = resolve(saveDir, name);
+    try {
+      const info = await lstat(path, { bigint: true });
+      if (!info.isFile()) continue;
+      let title = name.slice(0, -'.timeline'.length);
+      try { title = await timelineTitle(path); } catch { /* Keep damaged archives visible so they can be removed. */ }
+      files.push({ name, title, revision: timelineRevision(info) });
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  return files.sort((a, b) => a.title.localeCompare(b.title));
+}
+
+async function removeTimeline(res, name, expectedRevision) {
+  const operation = writes.then(async () => {
+    const path = resolve(saveDir, name);
+    let info;
+    try {
+      info = await lstat(path, { bigint: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') throw Object.assign(new Error('Timeline not found.'), { statusCode: 404 });
+      throw error;
+    }
+    if (!info.isFile()) throw Object.assign(new Error('Not a regular timeline file.'), { statusCode: 400 });
+    if (timelineRevision(info) !== expectedRevision) throw Object.assign(new Error('This file changed since the list was loaded. Refresh the list and try again.'), { statusCode: 409, code: 'revision-conflict' });
+    await rm(path);
+  });
+  writes = operation.catch(() => undefined);
+  try {
+    await operation;
+    send(res, 204, '');
+  } catch (error) {
+    if (error.code) return json(res, error.statusCode || 500, { code: error.code, error: error.message });
+    send(res, error.statusCode || 500, error.message || 'Could not delete timeline.');
+  }
+}
+
 async function stage(req, path) {
   let bytes = 0;
   const output = createWriteStream(path, { flags: 'wx', mode: 0o600 });
@@ -232,11 +279,26 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/save' && req.method === 'GET') return send(res, 200, '{"enabled":true}', { 'Content-Type': 'application/json' });
-  if (url.pathname.startsWith('/api/timelines/')) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed.');
+  if (url.pathname === '/api/timelines') {
+    if (req.method !== 'GET') return send(res, 405, 'Method not allowed.');
     if (!sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
+    try {
+      await writes;
+      return json(res, 200, await savedTimelines());
+    } catch (error) {
+      return send(res, 500, error.message || 'Could not list timelines.');
+    }
+  }
+  if (url.pathname.startsWith('/api/timelines/')) {
+    if (!['GET', 'HEAD', 'DELETE'].includes(req.method)) return send(res, 405, 'Method not allowed.');
+    if (req.method === 'DELETE' ? !sameOrigin(req) : !sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
     const name = filenameFrom(url.pathname.replace('/api/timelines/', '/api/save/'));
     if (!name) return send(res, 400, 'Invalid filename.');
+    if (req.method === 'DELETE') {
+      const revision = req.headers['if-match'];
+      if (!revision) return send(res, 428, 'If-Match is required.');
+      return removeTimeline(res, name, revision);
+    }
     try {
       const path = resolve(saveDir, name);
       const info = await lstat(path);

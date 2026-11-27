@@ -12,7 +12,7 @@ import { PAGE_SOURCE } from './source';
 import { detectLanguage, setLanguage, t, tn, translatePage } from '../core/i18n';
 import { describeScale, nearestPreset, presetsFor, pxPerDayOf, specText, stepPreset, type ScaleSpec } from '../core/scale';
 import { byId, h, isMac, isTyping } from './dom';
-import { FileError, openFromServer, openPicker, PICKER_TYPES, readTimeline, serverSaveAvailable } from './files';
+import { deleteServerTimeline, FileError, listServerTimelines, openFromServer, openPicker, PICKER_TYPES, readTimeline, serverSaveAvailable, type SavedTimeline } from './files';
 import { Minimap } from './minimap';
 import { setupEditing } from './editing';
 import { setupEras } from './eras';
@@ -28,7 +28,7 @@ import { listRecent, permitted, removeRecent, type RecentFile } from './recent';
 import { closeSession, openFile, rememberPosition, save, showStart, startSession, updateTitle } from './session';
 import { saveSettings, settingsSheet, type Settings } from './settings';
 import { app, emit, on } from './state';
-import { dialog, menu, toast, type MenuItem } from './ui';
+import { confirmDialog, dialog, menu, toast, type MenuItem } from './ui';
 import { Strip } from './view';
 
 /* ------------------------------------------------------------------ *
@@ -102,6 +102,100 @@ async function renderRecent(): Promise<void> {
   byId('recent').hidden = list.length === 0;
 }
 
+async function renderSavedTimelines(): Promise<void> {
+  const section = byId('saved-timelines');
+  const box = byId('saved-timelines-list');
+  if (!serverSaveAvailable()) {
+    section.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  try {
+    const files = await listServerTimelines();
+    box.replaceChildren(...files.map(savedTimelineCard));
+    section.hidden = files.length === 0;
+  } catch (error) {
+    section.hidden = false;
+    box.replaceChildren(
+      h('p', { class: 'saved-list-error', role: 'status' }, t('start', 'Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
+      h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, t('start', 'Retry')),
+    );
+  }
+}
+
+function savedTimelineCard(file: SavedTimeline): HTMLElement {
+  return h(
+    'div',
+    { class: 'cover' },
+    h(
+      'button',
+      { class: 'cover-open', type: 'button', onclick: () => void openSavedTimeline(file.name), 'aria-label': `${file.title}, ${file.name}` },
+      h('span', { class: 'cover-image cover-image--empty' }),
+      h('span', { class: 'cover-title' }, file.title),
+      h('span', { class: 'cover-name' }, file.name),
+    ),
+  );
+}
+
+async function openSavedTimeline(name: string): Promise<void> {
+  try {
+    const { file, saved } = await openFromServer(name);
+    await openFile(file, null, false, saved);
+  } catch (error) {
+    toast(t('start', 'Could not open {name}: {error}', { name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+    void renderSavedTimelines();
+  }
+}
+
+async function manageSavedTimelines(): Promise<void> {
+  const body = h('div', { class: 'saved-management' });
+  const refresh = async (): Promise<void> => {
+    body.replaceChildren(h('p', { class: 'toggle-hint' }, t('settings', 'Loading saved timelines…')));
+    try {
+      const files = await listServerTimelines();
+      if (!files.length) {
+        body.replaceChildren(h('p', { class: 'toggle-hint' }, t('settings', 'There are no saved timelines on this NAS.')));
+        return;
+      }
+      body.replaceChildren(...files.map((file) => {
+        const isOpen = app.session?.serverFile?.name === file.name;
+        const row = h(
+          'div',
+          { class: 'saved-manage-row' },
+          h('div', {}, h('strong', {}, file.title), h('span', { class: 'cover-name' }, file.name), isOpen ? h('span', { class: 'toggle-hint' }, t('settings', 'Close this timeline before deleting it.')) : null),
+          h('button', {
+            class: 'button button--danger',
+            type: 'button',
+            disabled: isOpen,
+            onclick: async () => {
+              if (!(await confirmDialog(t('settings', 'Delete timeline permanently?'), t('settings', 'Delete {name} from the NAS timelines folder? This cannot be undone.', { name: file.title }), t('settings', 'Delete permanently'), t('ui', 'Cancel'), true))) return;
+              try {
+                await deleteServerTimeline(file);
+                for (const recent of await listRecent()) if (recent.name === file.name) await removeRecent(recent.key);
+                toast(t('settings', 'Deleted {name}.', { name: file.title }));
+                void renderRecent();
+                void renderSavedTimelines();
+                await refresh();
+              } catch (error) {
+                toast(t('settings', 'Could not delete {name}: {error}', { name: file.title, error: String((error as Error).message ?? error) }), { kind: 'error' });
+                await refresh();
+              }
+            },
+          }, t('settings', 'Delete')),
+        );
+        return row;
+      }));
+    } catch (error) {
+      body.replaceChildren(
+        h('p', { class: 'saved-list-error', role: 'status' }, t('settings', 'Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
+        h('button', { class: 'button', type: 'button', onclick: () => void refresh() }, t('settings', 'Retry')),
+      );
+    }
+  };
+  void refresh();
+  await dialog({ title: t('settings', 'Manage saved timelines'), body, buttons: [{ label: t('ui', 'Done'), value: 'done', primary: true }] });
+}
+
 function coverCard(file: RecentFile, url: string): HTMLElement {
   const open = async () => {
     if (serverSaveAvailable() && (file.server || !file.handle)) {
@@ -144,8 +238,8 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
     h('button', {
       class: 'cover-remove icon-button',
       type: 'button',
-      title: t('start', 'Forget'),
-      'aria-label': t('start', 'Forget {name}', { name: file.name }),
+      title: t('start', 'Remove from Recent'),
+      'aria-label': t('start', 'Remove {name} from Recent', { name: file.name }),
       onclick: async () => {
         await removeRecent(file.key);
         void renderRecent();
@@ -481,11 +575,12 @@ function start(): void {
   setupMusic((on) => updateSettings({ music: on }));
   setupProperties();
   setupInfo();
-  on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, readOnly: app.readOnly }));
+  on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, manageSaved: serverSaveAvailable() ? () => void manageSavedTimelines() : undefined, readOnly: app.readOnly }));
   byId('start-settings').addEventListener('click', () => emit('settings'));
   on('start', () => {
     void renderRecent();
     void renderShelf();
+    void renderSavedTimelines();
   });
   // The shelf shows each chronology in the interface's language.
   on('language', () => void renderShelf());
