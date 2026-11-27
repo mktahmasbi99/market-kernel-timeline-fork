@@ -10,10 +10,11 @@ import { extentOf, parseDoc, serializeDoc, usedImages, type Doc, type Warning } 
 import { pxPerDayOf } from '../core/scale';
 import { blobSource, openZip, rootPrefix } from '../core/zip';
 import { byId, h } from './dom';
-import { deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, sizeText, timelineBlob, type Opened } from './files';
+import { checkServerTitle, deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, saveToServer, serverSaveAvailable, ServerConflict, sizeText, timelineBlob, timelineNameForTitle, type Opened, type ServerSave } from './files';
+import { newDocId } from '../core/templates';
 import { ImageStore } from './images';
 import { applyStyle } from './look';
-import { addRecent, dropDraft, loadDraft, permitted, saveDraft } from './recent';
+import { addRecent, dropDraft, loadDraft, permitted, removeRecent, saveDraft } from './recent';
 import { recall, remember } from './settings';
 import { app, emit, type Session } from './state';
 import { confirmDialog, dialog, toast } from './ui';
@@ -48,7 +49,7 @@ export function updateTitle(): void {
 const draftKey = (doc: Doc, name: string) => `${doc.meta.id}|${name}`;
 
 /** Opens a file; `handle` lets Save write back into it. */
-export async function openFile(file: File, handle: FileSystemFileHandle | null = null, remote = false): Promise<boolean> {
+export async function openFile(file: File, handle: FileSystemFileHandle | null = null, remote = false, saved?: ServerSave): Promise<boolean> {
   if (app.busy) {
     toast(t('files', 'Another file is still opening — try again in a moment.'));
     return false;
@@ -64,17 +65,34 @@ export async function openFile(file: File, handle: FileSystemFileHandle | null =
   } finally {
     app.busy = false;
   }
+  let renamed = false;
+  if (serverSaveAvailable()) {
+    try {
+      if (!(await checkServerTitle(opened.doc.title, saved?.name))) {
+        const title = await askUniqueTitle(opened.doc.title);
+        if (!title) return false;
+        opened.doc.title = title;
+        opened.doc.meta.id = newDocId(title);
+        opened.name = timelineNameForTitle(title);
+        renamed = true;
+      }
+    } catch (error) {
+      toast(t('files', 'Could not check saved titles: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+      return false;
+    }
+  }
   if (app.session && !(await closeSession())) return false;
   // A bare timeline.json is an author's source: Save makes a .timeline beside it, never writes zip bytes into it.
-  await startSession(opened, opened.archive ? handle : null, remote);
+  await startSession(opened, opened.archive ? handle : null, remote, saved);
+  if (renamed) app.session?.history.markDirty();
   return true;
 }
 
 /** Shows a document that is open now: from a file, or new from a template. */
-export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSystemFileHandle | null = null, remote = false): Promise<void> {
+export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSystemFileHandle | null = null, remote = false, serverFile?: ServerSave): Promise<void> {
   const { doc, warnings, archive, prefix, name, folder } = opened;
   const store = new ImageStore(archive, prefix, (hash) => doc.images[hash]?.ext, folder);
-  const session: Session = { doc, history: new History(doc), store, archive, prefix, name, handle, remote };
+  const session: Session = { doc, history: new History(doc), store, archive, prefix, name, handle, remote, serverFile };
   app.session = session;
   // The file's look before its first frame, not after a draft has been offered.
   applyStyle();
@@ -99,7 +117,7 @@ export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSys
 /** A new document, never saved: Save asks where. */
 export async function openNew(doc: Doc): Promise<boolean> {
   if (app.session && !(await closeSession())) return false;
-  await startSession({ doc, warnings: [], archive: null, prefix: '', name: fileNameFor(doc) });
+  await startSession({ doc, warnings: [], archive: null, prefix: '', name: serverSaveAvailable() ? timelineNameForTitle(doc.title) : fileNameFor(doc) });
   app.session!.history.markDirty();
   return true;
 }
@@ -171,6 +189,7 @@ async function rememberRecent(session: Session): Promise<void> {
     items: doc.items.length,
     opened: Date.now(),
     handle: session.handle ?? undefined,
+    server: !!session.serverFile,
     cover,
   });
 }
@@ -205,8 +224,26 @@ function stampModified(doc: Doc): void {
   doc.meta.generator = `timeline ${__APP_VERSION__}`;
 }
 
-/** The name a save gives the file: a shelf's copy is named by its id, a timeline.json or a .zip becomes a .timeline. */
+/** The browser fallback's name; Docker saves derive their own name from the title. */
 const savedName = (session: Session): string => (session.remote ? fileNameFor(session.doc) : session.name.replace(/\.(zip|json)$/i, '.timeline'));
+
+async function askUniqueTitle(suggested: string, except?: string): Promise<string | null> {
+  let duplicate = false;
+  while (true) {
+    const input = h('input', { class: 'field-input', type: 'text', value: suggested, required: true, 'aria-label': t('properties', 'Title') });
+    const answer = await dialog({
+      title: duplicate ? t('files', 'Title already used') : t('files', 'Choose a new title'),
+      body: duplicate ? h('div', {}, h('p', {}, t('files', 'A timeline with this title already exists. Choose another title.')), input) : input,
+      buttons: [{ label: t('ui', 'Cancel'), value: 'cancel' }, { label: t('files', 'Continue'), value: 'continue', primary: true }],
+      check: (value) => value !== 'continue' || !!input.value.trim(),
+    });
+    if (answer !== 'continue') return null;
+    const title = input.value.trim();
+    if (await checkServerTitle(title, except)) return title;
+    duplicate = true;
+    suggested = title;
+  }
+}
 
 /** Saves into the open file when it can; otherwise asks where (or downloads). */
 export async function save(as = false): Promise<boolean> {
@@ -214,9 +251,18 @@ export async function save(as = false): Promise<boolean> {
   if (!session || app.busy || app.readOnly) return false;
   app.busy = true;
   try {
+    const serverSave = await serverSaveAvailable();
+    // Docker always writes to its mounted folder. Title conflicts are resolved before the write.
+    if (serverSave && !(await checkServerTitle(session.doc.title, session.serverFile?.name))) {
+      const title = await askUniqueTitle(session.doc.title, session.serverFile?.name);
+      if (!title) return false;
+      session.doc.title = title;
+      session.doc.meta.id = newDocId(title);
+      session.history.markDirty();
+    }
     stampModified(session.doc);
-    let handle = as || session.remote ? null : session.handle;
-    if (!handle) {
+    let handle = serverSave || as || session.remote ? null : session.handle;
+    if (!serverSave && !handle) {
       const picked = await pickSaveFile(session.handle?.name ?? savedName(session), PICKER_TYPES);
       if (picked === false) return false;
       handle = picked;
@@ -231,7 +277,26 @@ export async function save(as = false): Promise<boolean> {
       if (image) session.store.added.set(hash, { ext: session.doc.images[hash]!.ext, thumb: thumb ?? image, image });
     }
     let result;
-    if (handle) {
+    const previousServerName = session.serverFile?.name;
+    if (serverSave) {
+      const { blob, result: r } = await timelineBlob(session.doc, session.store, session.archive, session.prefix);
+      result = r;
+      try {
+        session.serverFile = await saveToServer(blob, session.serverFile);
+      } catch (error) {
+        if (!(error instanceof ServerConflict)) throw error;
+        const title = await askUniqueTitle(session.doc.title, session.serverFile?.name);
+        if (!title) return false;
+        session.doc.title = title;
+        session.doc.meta.id = newDocId(title);
+        session.history.markDirty();
+        stampModified(session.doc);
+        const retry = await timelineBlob(session.doc, session.store, session.archive, session.prefix);
+        result = retry.result;
+        session.serverFile = await saveToServer(retry.blob, session.serverFile);
+      }
+      session.name = session.serverFile.name;
+    } else if (handle) {
       if (!(await permitted(handle, true))) {
         toast(t('files', 'No permission to write the file.'), { kind: 'error' });
         return false;
@@ -255,6 +320,9 @@ export async function save(as = false): Promise<boolean> {
     session.history.markSaved();
     await dropDraft(oldDraft);
     await dropDraft(draftKey(session.doc, session.name));
+    if (previousServerName && previousServerName !== session.serverFile?.name) {
+      await removeRecent(draftKey(session.doc, previousServerName));
+    }
     void rememberRecent(session);
     const size = sizeText(result.bytes);
     toast(

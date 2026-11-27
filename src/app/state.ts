@@ -21,6 +21,8 @@ export interface Session {
   handle: FileSystemFileHandle | null;
   /** Opened from the shelf: the server's copy is read-only, Save is Save as. */
   remote: boolean;
+  /** Server-backed mounted file and its last confirmed content revision. */
+  serverFile?: { name: string; revision: string };
 }
 
 export const app = {

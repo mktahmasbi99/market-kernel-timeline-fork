@@ -172,6 +172,79 @@ export function fileNameFor(doc: Doc): string {
   return `${base.replace(/[^A-Za-z0-9._-]+/g, '-')}.timeline`;
 }
 
+/** Docker saves follow the visible title, retaining Unicode letters and numbers. */
+export function timelineNameForTitle(title: string): string {
+  const base = title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  let slug = '';
+  let bytes = 0;
+  for (const character of base) {
+    const size = encoder.encode(character).length;
+    if (bytes + size > 180) break;
+    slug += character;
+    bytes += size;
+  }
+  return `${slug.replace(/-+$/g, '') || 'timeline'}.timeline`;
+}
+
+/** The self-hosted container offers a same-origin endpoint; Pages and file:// do not. */
+export function serverSaveAvailable(): boolean {
+  return typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>('meta[name="timeline-save-api"]')?.content === '1';
+}
+
+export interface ServerSave {
+  name: string;
+  revision: string;
+}
+
+export class ServerConflict extends Error {
+  constructor() {
+    super('The timeline title is already used by another saved file.');
+    this.name = 'ServerConflict';
+  }
+}
+
+export class ServerRevisionConflict extends Error {
+  constructor() {
+    super('This file changed since it was last saved.');
+    this.name = 'ServerRevisionConflict';
+  }
+}
+
+export async function checkServerTitle(title: string, except?: string): Promise<boolean> {
+  const response = await fetch('/api/save/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, except }),
+    credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return (await response.json()).available === true;
+}
+
+export async function saveToServer(blob: Blob, current?: ServerSave): Promise<ServerSave> {
+  const response = await fetch(current ? `/api/save/${encodeURIComponent(current.name)}` : '/api/save', {
+    method: current ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/zip', ...(current ? { 'If-Match': current.revision } : {}) },
+    body: blob,
+    credentials: 'same-origin',
+  });
+  if (response.status === 409) {
+    const error = await response.json();
+    if (error.code === 'title-conflict') throw new ServerConflict();
+    throw new ServerRevisionConflict();
+  }
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function openFromServer(name: string): Promise<{ file: File; saved: ServerSave }> {
+  const response = await fetch(`/api/timelines/${encodeURIComponent(name)}`, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  const saved = { name, revision: response.headers.get('ETag') ?? '' };
+  if (!saved.revision) throw new Error('The server did not return a file revision.');
+  return { file: new File([await response.blob()], name, { type: 'application/zip' }), saved };
+}
+
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

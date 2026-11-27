@@ -12,7 +12,7 @@ import { PAGE_SOURCE } from './source';
 import { detectLanguage, setLanguage, t, tn, translatePage } from '../core/i18n';
 import { describeScale, nearestPreset, presetsFor, pxPerDayOf, specText, stepPreset, type ScaleSpec } from '../core/scale';
 import { byId, h, isMac, isTyping } from './dom';
-import { FileError, openPicker, PICKER_TYPES } from './files';
+import { FileError, openFromServer, openPicker, PICKER_TYPES, readTimeline, serverSaveAvailable } from './files';
 import { Minimap } from './minimap';
 import { setupEditing } from './editing';
 import { setupEras } from './eras';
@@ -104,6 +104,19 @@ async function renderRecent(): Promise<void> {
 
 function coverCard(file: RecentFile, url: string): HTMLElement {
   const open = async () => {
+    if (serverSaveAvailable() && (file.server || !file.handle)) {
+      try {
+        const { file: archive, saved } = await openFromServer(file.name);
+        if (!file.server) {
+          // Upgrade Recent entries written before server-backed records were marked.
+          if ((await readTimeline(archive)).doc.title !== file.title) throw new Error('The saved file title no longer matches this Recent entry.');
+        }
+        await openFile(archive, null, false, saved);
+      } catch (error) {
+        toast(t('start', 'Could not open {name}: {error}', { name: file.name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+      }
+      return;
+    }
     if (!file.handle) {
       toast(t('start', 'This browser cannot reopen files by itself — use Open.'));
       return;
@@ -207,17 +220,18 @@ function moreMenu(): void {
     ]);
     return;
   }
-  menu(byId('more'), [
+  const items: MenuItem[] = [
     { label: t('menu', 'Open…'), run: () => void pickFile() },
     { label: t('menu', 'New timeline…'), run: () => void newTimeline() },
     { label: t('menu', 'Save'), hint: `${mod}S`, run: () => void save(), separator: true },
-    { label: t('menu', 'Save as…'), run: () => void save(true) },
     { label: t('menu', 'Export as a web page…'), run: () => void exportPage(), disabled: !PAGE_SOURCE, separator: true },
     { label: t('menu', 'Print or save as PDF'), run: () => window.print() },
     { label: t('menu', 'Settings'), run: () => emit('settings'), separator: true },
     { label: t('menu', 'About Timeline'), run: about, separator: true },
     { label: t('menu', 'Close'), run: () => void closeSession().then((ok) => ok && showStart()), separator: true },
-  ]);
+  ];
+  if (!serverSaveAvailable()) items.splice(3, 0, { label: t('menu', 'Save as…'), run: () => void save(true) });
+  menu(byId('more'), items);
 }
 
 /* ------------------------------------------------------------------ *
@@ -229,7 +243,7 @@ function onKey(event: KeyboardEvent): void {
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    if (session) void save(event.shiftKey);
+    if (session) void save(event.shiftKey && !serverSaveAvailable());
     return;
   }
   if (!session || byId('app').hidden || isTyping(event.target) || document.querySelector('dialog[open]')) return;

@@ -22,6 +22,8 @@ export interface RecentFile {
   items: number;
   opened: number;
   handle?: FileSystemFileHandle;
+  /** Reopen this item through the self-hosted mounted archive store. */
+  server?: boolean;
   cover?: Blob;
 }
 

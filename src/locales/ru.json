@@ -172,6 +172,11 @@
     },
     "Saved, {size}": "Сохранено, {size}",
     "Could not save: {error}": "Не удалось сохранить: {error}",
+    "Choose a new title": "Выберите новое название",
+    "Title already used": "Название уже используется",
+    "A timeline with this title already exists. Choose another title.": "Хронология с таким названием уже существует. Выберите другое название.",
+    "Continue": "Продолжить",
+    "Could not check saved titles: {error}": "Не удалось проверить сохранённые названия: {error}",
     "Save changes to {name}?": "Сохранить изменения в «{name}»?",
     "Your changes are lost if you do not save them.": "Если не сохранить, изменения пропадут.",
     "Cancel": "Отмена",
@@ -189,6 +194,7 @@
   },
   "start": {
     "This browser cannot reopen files by itself — use Open.": "Этот браузер не умеет сам открывать файлы повторно — нажмите «Открыть».",
+    "Could not open {name}: {error}": "Не удалось открыть {name}: {error}",
     "{name} is no longer where it was.": "{name} больше нет там, где он был.",
     "{count} items": {
       "one": "{count} элемент",
