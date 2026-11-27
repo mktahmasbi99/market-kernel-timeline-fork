@@ -57,7 +57,12 @@ const PICKERS = `(() => {
   window.showOpenFilePicker = async () => [await (await root()).getFileHandle(window.__pick)];
 })();`;
 
-const openTab = (url) => chrome.open(url, url, { script: PICKERS });
+const openTab = (url) => chrome.open(url, url, {
+  script: PICKERS,
+  setup: (session) => chrome.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'light' }],
+  }, session),
+});
 
 /** Reads a file from the page's OPFS as bytes. */
 async function opfsBytes(session, name) {

@@ -1,0 +1,50 @@
+name: Publish container
+
+on:
+  push:
+    branches:
+      - dev
+      - master
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !github.event.deleted }}
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and smoke-test the image
+        run: |
+          tag=dev
+          if [ "$GITHUB_REF_NAME" = master ]; then
+            tag=latest
+          fi
+          image="ghcr.io/$GITHUB_REPOSITORY:$tag"
+          docker build --pull --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image" .
+          docker run --detach --rm --name timeline-smoke --publish 127.0.0.1:18086:80 "$image"
+          trap 'docker stop timeline-smoke' EXIT
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:18086/ --output /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:18086/library/index.json | jq -e '.files | length > 0'
+          echo "TIMELINE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Push to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$TIMELINE_IMAGE"

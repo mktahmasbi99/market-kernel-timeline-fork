@@ -1,10 +1,12 @@
 name: test
 
 on:
-  # A push to main is tested by pages.yml, which calls this workflow before it deploys.
+  # Pages and container workflows call this suite before they publish.
   push:
     branches-ignore:
       - main
+      - dev
+      - master
   pull_request:
   workflow_call:
 

@@ -50,7 +50,7 @@ async function readRelease() {
     }
   };
   const tagged = process.env.RELEASE_TAG === `v${version}` || git('tag', '--points-at', 'HEAD').split('\n').includes(`v${version}`);
-  const commit = tagged ? '' : git('rev-parse', '--short', 'HEAD');
+  const commit = tagged ? '' : process.env.SOURCE_COMMIT?.slice(0, 7) || git('rev-parse', '--short', 'HEAD');
   return { version, label: commit ? `${version}+${commit}` : version, homepage };
 }
 
