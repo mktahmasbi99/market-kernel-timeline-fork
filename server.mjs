@@ -14,6 +14,7 @@ const recentPath = resolve(saveDir, '.timeline-recent.json');
 if (saveDir === root || saveDir.startsWith(root + sep)) throw new Error('TIMELINE_SAVE_DIR must be outside the web root.');
 const maxBytes = 4 * 1024 * 1024 * 1024;
 const maxRecent = 12;
+const cliToken = process.env.TIMELINE_CLI_TOKEN || '';
 let writes = Promise.resolve();
 let recentWrites = Promise.resolve();
 
@@ -186,6 +187,13 @@ function sameOriginRead(req) {
   return sameOrigin(req) || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin');
 }
 
+function archiveAccess(req, write = false) {
+  const originAllowed = write ? sameOrigin(req) : sameOriginRead(req);
+  const authorization = req.headers.authorization || '';
+  const tokenAllowed = !!cliToken && authorization.startsWith('Bearer ') && authorization.slice(7) === cliToken;
+  return originAllowed || tokenAllowed;
+}
+
 async function requestJson(req) {
   let text = '';
   for await (const chunk of req) {
@@ -202,6 +210,18 @@ function json(res, status, value, headers = {}) {
 async function digest(path) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return `"${hash.digest('hex')}"`;
+}
+
+async function digestHandle(file, size) {
+  const hash = createHash('sha256');
+  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  for (let position = 0; position < size;) {
+    const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, size - position), position);
+    if (!bytesRead) throw new Error('Timeline archive changed while it was being read.');
+    hash.update(chunk.subarray(0, bytesRead));
+    position += bytesRead;
+  }
   return `"${hash.digest('hex')}"`;
 }
 
@@ -458,7 +478,7 @@ createServer(async (req, res) => {
   }
   if (url.pathname === '/api/timelines') {
     if (req.method !== 'GET') return send(res, 405, 'Method not allowed.');
-    if (!sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
+    if (!archiveAccess(req)) return send(res, cliToken && req.headers.authorization ? 401 : 403, 'Archive access required.');
     try {
       await writes;
       return json(res, 200, await savedTimelines());
@@ -489,7 +509,7 @@ createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/api/timelines/')) {
     if (!['GET', 'HEAD', 'DELETE'].includes(req.method)) return send(res, 405, 'Method not allowed.');
-    if (req.method === 'DELETE' ? !sameOrigin(req) : !sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
+    if (req.method === 'DELETE' ? !sameOrigin(req) : !archiveAccess(req)) return send(res, 403, 'Same-origin request required.');
     const name = filenameFrom(url.pathname.replace('/api/timelines/', '/api/save/'));
     if (!name) return send(res, 400, 'Invalid filename.');
     if (req.method === 'DELETE') {
@@ -499,18 +519,25 @@ createServer(async (req, res) => {
     }
     try {
       const path = resolve(saveDir, name);
-      const info = await lstat(path);
-      if (!info.isFile()) return send(res, 404, 'Timeline not found.');
-      const revision = await digest(path);
+      const file = await open(path, 'r');
+      let revision;
+      let size;
+      try {
+        const info = await file.stat();
+        if (!info.isFile()) { await file.close(); return send(res, 404, 'Timeline not found.'); }
+        size = info.size;
+        revision = await digestHandle(file, size);
+      } catch (error) { await file.close().catch(() => undefined); throw error; }
       res.writeHead(200, {
         'Content-Type': 'application/zip',
-        'Content-Length': info.size,
+        'Content-Length': size,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         ETag: revision,
       });
-      if (req.method === 'HEAD') return res.end();
-      return await pipeline(createReadStream(path), res);
+      if (req.method === 'HEAD') { await file.close(); return res.end(); }
+      try { return await pipeline(file.createReadStream({ start: 0, end: size - 1, autoClose: false }), res); }
+      finally { await file.close().catch(() => undefined); }
     } catch (error) {
       if (error.code === 'ENOENT') return send(res, 404, 'Timeline not found.');
       if (!res.headersSent) return send(res, 500, error.message || 'Could not read timeline.');
@@ -531,12 +558,12 @@ createServer(async (req, res) => {
     }
   }
   if (url.pathname === '/api/save' && req.method === 'POST') {
-    if (!sameOrigin(req)) return send(res, 403, 'Same-origin request required.');
+    if (!archiveAccess(req, true)) return send(res, 403, 'Same-origin request required.');
     return publish(req, res);
   }
   if (url.pathname.startsWith('/api/save/')) {
     if (req.method !== 'PUT') return send(res, 405, 'Method not allowed.');
-    if (!sameOrigin(req)) return send(res, 403, 'Same-origin request required.');
+    if (!archiveAccess(req, true)) return send(res, 403, 'Same-origin request required.');
     const name = filenameFrom(url.pathname);
     if (!name) return send(res, 400, 'Invalid filename.');
     if (req.method === 'PUT' && !req.headers['if-match']) return send(res, 428, 'If-Match is required.');

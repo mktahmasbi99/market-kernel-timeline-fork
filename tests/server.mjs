@@ -1,14 +1,17 @@
 /** Same-origin self-hosted saves: unique titles, UUID files, and guarded updates. */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer as createTcpServer } from 'node:net';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
-import { checker, root } from '../tools/load.mjs';
+import { checker, load, root } from '../tools/load.mjs';
 import { sampleTimeline } from '../tools/sample.mjs';
+import sharp from 'sharp';
 
 const { check, done } = checker();
+const { bytesSource, readArchive } = await load('core/archive', 'core/zip');
 const temp = await mkdtemp(join(tmpdir(), 'timeline-server-'));
 const publicDir = join(temp, 'public');
 const saveDir = join(temp, 'timelines');
@@ -25,7 +28,7 @@ const port = address.port;
 await new Promise((resolve) => probe.close(() => resolve()));
 const base = `http://127.0.0.1:${port}`;
 let child = spawn(process.execPath, [join(root, 'server.mjs')], {
-  env: { ...process.env, PORT: String(port), PUBLIC_DIR: publicDir, TIMELINE_SAVE_DIR: saveDir },
+  env: { ...process.env, PORT: String(port), PUBLIC_DIR: publicDir, TIMELINE_SAVE_DIR: saveDir, TIMELINE_CLI_TOKEN: 'test-token' },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
 let stderr = '';
@@ -73,6 +76,12 @@ try {
   const listed = await responseJson(await fetch(`${base}/api/timelines`, { headers }));
   check('saved archive listing returns its title and delete revision', listed, [{ name: saved.name, title: 'A History', revision: listed[0]?.revision }]);
   check('saved archive listing provides a revision token', typeof listed[0]?.revision, 'string');
+  const cliHeaders = { Authorization: 'Bearer test-token' };
+  check('archive list accepts the dedicated bearer token', (await fetch(`${base}/api/timelines`, { headers: cliHeaders })).status, 200);
+  check('archive list rejects a bad bearer token', (await fetch(`${base}/api/timelines`, { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+  check('archive list still rejects requests without browser origin or token', (await fetch(`${base}/api/timelines`)).status, 403);
+  const authenticatedDownload = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`, { headers: cliHeaders });
+  check('archive download accepts the bearer token and its ETag hashes the returned bytes', [authenticatedDownload.status, authenticatedDownload.headers.get('ETag'), `"${createHash('sha256').update(Buffer.from(await authenticatedDownload.arrayBuffer())).digest('hex')}"`], [200, saved.revision, saved.revision]);
   const cover = await fetch(`${base}/api/timeline-covers/${encodeURIComponent(saved.name)}?revision=${encodeURIComponent(saved.revision)}`, { headers });
   check('saved timeline cover is served from its embedded thumbnail', [cover.status, cover.headers.get('Content-Type'), Buffer.from(await cover.arrayBuffer())], [200, 'image/webp', thumb]);
   check('cover reads reject cross-origin requests', (await fetch(`${base}/api/timeline-covers/${encodeURIComponent(saved.name)}`, { headers: { Origin: 'http://elsewhere.test' } })).status, 403);
@@ -134,6 +143,41 @@ try {
 
   const crossSite = await fetch(`${base}/api/save`, { method: 'POST', headers: { Origin: 'http://elsewhere.test', 'Content-Type': 'application/zip' }, body: first });
   check('cross-origin writes are rejected', crossSite.status, 403);
+
+  const cliDir = join(temp, 'cli'); await mkdir(cliDir);
+  const manifestPath = join(cliDir, 'manifest.json');
+  const manifest = { format: 'timeline', version: 1, lang: 'en', meta: { id: 'cli-smoke', kind: 'history' }, title: 'CLI smoke timeline', images: {}, items: [{ id: 'cli-event', kind: 'event', start: { y: 2000 }, title: 'CLI event' }] };
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const cliEnv = { ...process.env, TIMELINE_URL: base, TIMELINE_TOKEN: 'test-token', TIMELINE_BACKUP_DIR: join(cliDir, 'backups') };
+  const runCli = (...args) => JSON.parse(execFileSync(process.execPath, [join(root, 'tools/timeline.mjs'), ...args], { cwd: root, env: cliEnv, encoding: 'utf8' }));
+  const cliCreated = runCli('create', manifestPath);
+  const cliRow = (await responseJson(await fetch(`${base}/api/timelines`, { headers: cliHeaders }))).find(({ name }) => name.startsWith(cliCreated.id));
+  check('CLI creates a manifest through authenticated archive routes', [!!cliRow, cliCreated.revision === cliRow?.revision], [true, true]);
+  const cliSearch = runCli('search', 'CLI event');
+  check('CLI search returns matching item IDs and the saved revision', cliSearch.some(({ id, revision, itemIds }) => id === cliCreated.id && revision === cliCreated.revision && itemIds.includes('cli-event')), true);
+  const beforeCliApply = await readFile(join(saveDir, `${cliCreated.id}.timeline`));
+  const batchPath = join(cliDir, 'batch.json');
+  const imagePath = join(cliDir, 'attachment.png');
+  const galleryPath = join(cliDir, 'gallery.png');
+  await writeFile(imagePath, await sharp({ create: { width: 20, height: 12, channels: 3, background: '#776655' } }).png().toBuffer());
+  await writeFile(galleryPath, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#223344' } }).png().toBuffer());
+  await writeFile(batchPath, JSON.stringify({ settings: { title: 'CLI smoke edited' }, items: [{ op: 'add', id: 'cli-added', item: { id: 'cli-added', kind: 'event', start: { y: 2001 }, title: 'Added by CLI' } }], attachments: [{ file: imagePath, role: 'cover', caption: 'Timeline cover' }, { file: imagePath, role: 'item', itemId: 'cli-added' }, { file: galleryPath, role: 'gallery', itemId: 'cli-added', caption: 'Gallery image' }] }));
+  const cliApplied = runCli('apply', cliCreated.id, cliCreated.revision, batchPath);
+  const editedCli = await readFile(join(saveDir, `${cliCreated.id}.timeline`));
+  check('CLI apply edits settings and adds an explicitly identified item', [cliApplied.summary.includes('set title'), cliApplied.summary.includes('added cli-added'), !editedCli.equals(beforeCliApply), cliApplied.backup.startsWith(cliEnv.TIMELINE_BACKUP_DIR)], [true, true, true, true]);
+  const editedArchive = await readArchive(bytesSource(editedCli));
+  const cliImage = editedArchive.doc.cover;
+  check('CLI generates a WebP cover and gallery while retaining both media entries', [editedArchive.doc.images[cliImage]?.ext, editedArchive.doc.items.find(({ id }) => id === 'cli-added')?.gallery?.length, editedArchive.archive.has(`images/${cliImage}.webp`), editedArchive.archive.has(`thumbs/${cliImage}.webp`)], ['webp', 1, true, true]);
+  const restoredCli = runCli('restore', cliCreated.id, cliApplied.revision, cliApplied.backup);
+  check('CLI restore restores exact backup bytes', [(await readFile(join(saveDir, `${cliCreated.id}.timeline`))).equals(beforeCliApply), restoredCli.summary], [true, 'Restored backup']);
+  let staleRejected = false;
+  try { runCli('apply', cliCreated.id, cliApplied.revision, batchPath); } catch { staleRejected = true; }
+  check('CLI refuses stale revisions after restore', [staleRejected, (await readFile(join(saveDir, `${cliCreated.id}.timeline`))).equals(beforeCliApply)], [true, true]);
+  await writeFile(batchPath, JSON.stringify({ items: [{ op: 'edit', id: 'typo', item: { id: 'typo', kind: 'event', start: { y: 2000 }, title: 'bad' } }] }));
+  const beforeInvalidBatch = await readFile(join(saveDir, `${cliCreated.id}.timeline`));
+  let invalidRejected = false;
+  try { runCli('apply', cliCreated.id, restoredCli.revision, batchPath); } catch { invalidRejected = true; }
+  check('invalid CLI batch is rejected without changing the saved archive', [invalidRejected, (await readFile(join(saveDir, `${cliCreated.id}.timeline`))).equals(beforeInvalidBatch)], [true, true]);
 
   child.kill();
   if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');

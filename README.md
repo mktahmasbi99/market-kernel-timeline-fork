@@ -131,6 +131,21 @@ at that date.
 
 ## Privacy and security
 
+### Mosvault CLI
+
+The repository CLI can read and edit the self-hosted archive library over Tailscale.
+Set `TIMELINE_URL` to the NAS HTTPS address and `TIMELINE_TOKEN` to the dedicated
+bearer token; configure the matching server secret as `TIMELINE_CLI_TOKEN`. On the
+Mac, run `npm run timeline -- list`, `search <text>`,
+`create manifest.json`, `apply <id> <revision> batch.json`, `download <id>`, or
+`restore <id> <current-revision> <backup-file>`. `apply` and `restore` save the
+current archive in `~/.timeline-cli/backups` before replacement; set
+`TIMELINE_BACKUP_DIR` to choose another private folder. An apply batch uses
+`{"settings":{"title":"…"},"items":[{"op":"edit","id":"event-id","item":{…}}]}`;
+item changes must explicitly say `add`, `edit`, or `remove`. Attachments use an
+`attachments` array with `{ "file": "photo.jpg", "role": "cover" }`, or an
+`itemId` and role `item` or `gallery`, plus optional `caption` and `credit`.
+
 - The single file's Content-Security-Policy is `default-src 'none'; connect-src 'none'`:
   the page cannot fetch anything, anywhere. Its one inline script is pinned by hash.
   Images and the background music are played from `blob:` URLs read out of the open file

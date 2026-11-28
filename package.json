@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json",
     "test": "node tests/run.mjs",
     "test:browser": "node tests/app.mjs && node tests/pwa.mjs",
+    "timeline": "node tools/timeline.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run test:browser",
     "i18n": "node tools/i18n.mjs",
     "shots": "node tests/app.mjs --shots",
@@ -24,5 +25,8 @@
     "@types/node": "^22.20.5",
     "esbuild": "^0.25.12",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
   }
 }
