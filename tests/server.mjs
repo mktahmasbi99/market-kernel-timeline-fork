@@ -145,8 +145,12 @@ try {
   check('cross-origin writes are rejected', crossSite.status, 403);
 
   const cliDir = join(temp, 'cli'); await mkdir(cliDir);
+  const imagePath = join(cliDir, 'attachment.png');
+  const galleryPath = join(cliDir, 'gallery.png');
+  await writeFile(imagePath, await sharp({ create: { width: 20, height: 12, channels: 3, background: '#776655' } }).png().toBuffer());
+  await writeFile(galleryPath, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#223344' } }).png().toBuffer());
   const manifestPath = join(cliDir, 'manifest.json');
-  const manifest = { format: 'timeline', version: 1, lang: 'en', meta: { id: 'cli-smoke', kind: 'history' }, title: 'CLI smoke timeline', images: {}, items: [{ id: 'cli-event', kind: 'event', start: { y: 2000 }, title: 'CLI event' }] };
+  const manifest = { format: 'timeline', version: 1, lang: 'en', meta: { id: 'cli-smoke', kind: 'history' }, title: 'CLI smoke timeline', images: {}, items: [{ id: 'cli-event', kind: 'event', start: { y: 2000 }, title: 'CLI event' }], attachments: [{ file: imagePath, role: 'item', itemId: 'cli-event', caption: 'Pre-existing photo' }] };
   await writeFile(manifestPath, JSON.stringify(manifest));
   const cliEnv = { ...process.env, TIMELINE_URL: base, TIMELINE_TOKEN: 'test-token', TIMELINE_BACKUP_DIR: join(cliDir, 'backups') };
   const runCli = (...args) => JSON.parse(execFileSync(process.execPath, [join(root, 'tools/timeline.mjs'), ...args], { cwd: root, env: cliEnv, encoding: 'utf8' }));
@@ -157,10 +161,6 @@ try {
   check('CLI search returns matching item IDs and the saved revision', cliSearch.some(({ id, revision, itemIds }) => id === cliCreated.id && revision === cliCreated.revision && itemIds.includes('cli-event')), true);
   const beforeCliApply = await readFile(join(saveDir, `${cliCreated.id}.timeline`));
   const batchPath = join(cliDir, 'batch.json');
-  const imagePath = join(cliDir, 'attachment.png');
-  const galleryPath = join(cliDir, 'gallery.png');
-  await writeFile(imagePath, await sharp({ create: { width: 20, height: 12, channels: 3, background: '#776655' } }).png().toBuffer());
-  await writeFile(galleryPath, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#223344' } }).png().toBuffer());
   await writeFile(batchPath, JSON.stringify({ settings: { title: 'CLI smoke edited' }, items: [{ op: 'add', id: 'cli-added', item: { id: 'cli-added', kind: 'event', start: { y: 2001 }, title: 'Added by CLI' } }], attachments: [{ file: imagePath, role: 'cover', caption: 'Timeline cover' }, { file: imagePath, role: 'item', itemId: 'cli-added' }, { file: galleryPath, role: 'gallery', itemId: 'cli-added', caption: 'Gallery image' }] }));
   const cliApplied = runCli('apply', cliCreated.id, cliCreated.revision, batchPath);
   const editedCli = await readFile(join(saveDir, `${cliCreated.id}.timeline`));
@@ -168,6 +168,9 @@ try {
   const editedArchive = await readArchive(bytesSource(editedCli));
   const cliImage = editedArchive.doc.cover;
   check('CLI generates a WebP cover and gallery while retaining both media entries', [editedArchive.doc.images[cliImage]?.ext, editedArchive.doc.items.find(({ id }) => id === 'cli-added')?.gallery?.length, editedArchive.archive.has(`images/${cliImage}.webp`), editedArchive.archive.has(`thumbs/${cliImage}.webp`)], ['webp', 1, true, true]);
+  const originalArchive = await readArchive(bytesSource(beforeCliApply));
+  const originalImage = originalArchive.doc.items.find(({ id }) => id === 'cli-event')?.image;
+  check('CLI apply preserves pre-existing image bytes and thumbnail entries', [editedArchive.archive.has(`images/${originalImage}.webp`), editedArchive.archive.has(`thumbs/${originalImage}.webp`), Buffer.from(await editedArchive.archive.read(editedArchive.archive.get(`images/${originalImage}.webp`))).equals(Buffer.from(await originalArchive.archive.read(originalArchive.archive.get(`images/${originalImage}.webp`))))], [true, true, true]);
   const restoredCli = runCli('restore', cliCreated.id, cliApplied.revision, cliApplied.backup);
   check('CLI restore restores exact backup bytes', [(await readFile(join(saveDir, `${cliCreated.id}.timeline`))).equals(beforeCliApply), restoredCli.summary], [true, 'Restored backup']);
   let staleRejected = false;
