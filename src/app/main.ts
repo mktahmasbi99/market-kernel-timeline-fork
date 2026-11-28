@@ -142,7 +142,8 @@ async function renderSavedTimelines(): Promise<void> {
 
 function renderSharedRecent(recent: RecentFile[], files = savedFiles): void {
   const recentFiles = savedRecent(files, recent);
-  byId('recent-list').replaceChildren(...recentFiles.map((file) => coverCard(file, '')));
+  const covers = new Map(files.map((file) => [file.name, timelineCoverUrl(file)]));
+  byId('recent-list').replaceChildren(...recentFiles.map((file) => coverCard(file, covers.get(file.name) ?? '')));
   byId('recent').hidden = recentFiles.length === 0;
 }
 
@@ -169,11 +170,29 @@ function savedTimelineCard(file: SavedTimeline): HTMLElement {
     h(
       'button',
       { class: 'cover-open', type: 'button', onclick: () => void openSavedTimeline(file.name), 'aria-label': `${file.title}, ${file.name}` },
-      h('span', { class: 'cover-image cover-image--empty' }),
+      timelineCover(file),
       h('span', { class: 'cover-title' }, file.title),
       h('span', { class: 'cover-name' }, file.name),
     ),
   );
+}
+
+function timelineCoverUrl(file: SavedTimeline): string {
+  return `/api/timeline-covers/${encodeURIComponent(file.name)}?revision=${encodeURIComponent(file.revision)}`;
+}
+
+function timelineCover(file: SavedTimeline): HTMLElement {
+  return coverPhoto(timelineCoverUrl(file));
+}
+
+function coverPhoto(url: string): HTMLElement {
+  const empty = () => h('span', { class: 'cover-image cover-image--empty' });
+  return h('img', {
+    class: 'cover-image',
+    src: url,
+    alt: '',
+    onerror: (event: Event) => (event.currentTarget as HTMLImageElement).replaceWith(empty()),
+  });
 }
 
 async function openSavedTimeline(name: string): Promise<void> {
@@ -265,7 +284,7 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
     h(
       'button',
       { class: 'cover-open', type: 'button', onclick: () => void open(), 'aria-label': `${file.title}, ${file.name}` },
-      url ? h('img', { class: 'cover-image', src: url, alt: '' }) : h('span', { class: 'cover-image cover-image--empty' }),
+      url ? coverPhoto(url) : h('span', { class: 'cover-image cover-image--empty' }),
       h('span', { class: 'cover-title' }, file.title),
       h('span', { class: 'cover-meta' }, [file.kind === 'life' ? t('start', 'Life') : t('start', 'History'), file.span, tn('start', '{count} item', '{count} items', file.items)].filter(Boolean).join(' · ')),
       h('span', { class: 'cover-name' }, file.name),

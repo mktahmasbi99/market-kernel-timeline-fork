@@ -53,7 +53,11 @@ try {
   check('shared Recent starts uninitialized on an empty NAS', await responseJson(await fetch(`${base}/api/recent`, { headers })), { initialized: false, items: [] });
   check('shared Recent reads reject cross-origin requests', (await fetch(`${base}/api/recent`)).status, 403);
 
-  const first = await sampleTimeline({ title: 'A History', meta: { id: 'a-history' } });
+  const thumb = Buffer.from('cover-thumb');
+  const first = await sampleTimeline(
+    { title: 'A History', meta: { id: 'a-history' }, cover: 'a1a1a1a1a1a1a1a1' },
+    { 'thumbs/a1a1a1a1a1a1a1a1.webp': thumb },
+  );
   const checkTitle = (title, except) => fetch(`${base}/api/save/check`, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ title, except }),
   });
@@ -69,6 +73,10 @@ try {
   const listed = await responseJson(await fetch(`${base}/api/timelines`, { headers }));
   check('saved archive listing returns its title and delete revision', listed, [{ name: saved.name, title: 'A History', revision: listed[0]?.revision }]);
   check('saved archive listing provides a revision token', typeof listed[0]?.revision, 'string');
+  const cover = await fetch(`${base}/api/timeline-covers/${encodeURIComponent(saved.name)}?revision=${encodeURIComponent(saved.revision)}`, { headers });
+  check('saved timeline cover is served from its embedded thumbnail', [cover.status, cover.headers.get('Content-Type'), Buffer.from(await cover.arrayBuffer())], [200, 'image/webp', thumb]);
+  check('cover reads reject cross-origin requests', (await fetch(`${base}/api/timeline-covers/${encodeURIComponent(saved.name)}`, { headers: { Origin: 'http://elsewhere.test' } })).status, 403);
+  check('missing timeline covers return not found', (await fetch(`${base}/api/timeline-covers/${encodeURIComponent(saved.name.replace('.timeline', '.missing.timeline'))}`, { headers })).status, 404);
   const fetched = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`, { headers });
   check('saved archives can be reopened from the mounted store', [fetched.status, fetched.headers.get('ETag'), Buffer.from(await fetched.arrayBuffer()).equals(first)], [200, saved.revision, true]);
   const browserFetched = await fetch(`${base}/api/timelines/${encodeURIComponent(saved.name)}`, { headers: { 'Sec-Fetch-Site': 'same-origin' } });

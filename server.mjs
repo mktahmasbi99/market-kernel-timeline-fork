@@ -45,7 +45,7 @@ async function readRange(file, offset, length) {
   return data;
 }
 
-async function timelineTitle(path) {
+async function timelineInfo(path, includeCover = false) {
   const file = await open(path, 'r');
   try {
     const { size } = await file.stat();
@@ -90,10 +90,29 @@ async function timelineTitle(path) {
     if (!data || data.length !== entry.size) throw new Error('Unsupported timeline.json compression.');
     const json = JSON.parse(data.toString('utf8'));
     if (typeof json.title !== 'string' || !json.title.trim()) throw new Error('Timeline title is missing.');
-    return json.title;
+    if (!includeCover || typeof json.cover !== 'string' || !/^[0-9a-f]{8,64}$/.test(json.cover)) return { title: json.title };
+    const image = json.images?.[json.cover];
+    if (!image || !['webp', 'png', 'jpg', 'svg'].includes(image.ext)) return { title: json.title };
+    const prefix = entry.name.slice(0, -'timeline.json'.length);
+    const media = entries.find(({ name }) => name === `${prefix}thumbs/${json.cover}.webp`)
+      || entries.find(({ name }) => name === `${prefix}images/${json.cover}.${image.ext}`);
+    if (!media || media.flags & 1 || media.size > 32 * 1024 * 1024 || media.compressedSize > 32 * 1024 * 1024) return { title: json.title };
+    const header = await readRange(file, media.offset, 30);
+    if (header.readUInt32LE(0) !== 0x04034b50) throw new Error('Timeline image entry is damaged.');
+    const mediaOffset = media.offset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
+    const mediaCompressed = await readRange(file, mediaOffset, media.compressedSize);
+    const mediaData = media.method === 0 ? mediaCompressed : media.method === 8 ? inflateRawSync(mediaCompressed, { maxOutputLength: 32 * 1024 * 1024 }) : null;
+    if (!mediaData || mediaData.length !== media.size) throw new Error('Unsupported timeline image compression.');
+    const thumb = media.name.endsWith('.webp');
+    const type = thumb || image.ext === 'webp' ? 'image/webp' : image.ext === 'jpg' ? 'image/jpeg' : `image/${image.ext}`;
+    return { title: json.title, cover: mediaData, type };
   } finally {
     await file.close();
   }
+}
+
+async function timelineTitle(path) {
+  return (await timelineInfo(path)).title;
 }
 
 async function titleConflict(title, exceptName) {
@@ -445,6 +464,27 @@ createServer(async (req, res) => {
       return json(res, 200, await savedTimelines());
     } catch (error) {
       return send(res, 500, error.message || 'Could not list timelines.');
+    }
+  }
+  if (url.pathname.startsWith('/api/timeline-covers/')) {
+    if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, 'Method not allowed.');
+    if (!sameOriginRead(req)) return send(res, 403, 'Same-origin request required.');
+    const name = filenameFrom(`/api/save/${url.pathname.slice('/api/timeline-covers/'.length)}`);
+    if (!name) return send(res, 400, 'Invalid filename.');
+    try {
+      const path = resolve(saveDir, name);
+      if (!(await lstat(path)).isFile()) return send(res, 404, 'Timeline not found.');
+      const info = await timelineInfo(path, true);
+      if (!info.cover) return send(res, 404, 'Timeline cover not found.');
+      res.writeHead(200, {
+        'Content-Type': info.type,
+        'Content-Length': info.cover.length,
+        'Cache-Control': 'private, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(req.method === 'HEAD' ? undefined : info.cover);
+    } catch (error) {
+      return send(res, error.code === 'ENOENT' ? 404 : 500, error.code === 'ENOENT' ? 'Timeline not found.' : 'Could not read timeline cover.');
     }
   }
   if (url.pathname.startsWith('/api/timelines/')) {
