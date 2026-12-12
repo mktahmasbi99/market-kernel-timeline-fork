@@ -14,10 +14,19 @@ test('CLI and MCP share URL policy and bearer API behavior', async () => {
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token');
 });
 
-test('shared API client permits HTTP only on loopback and maps stale writes to conflicts', async () => {
+test('shared API client permits HTTP only on loopback or explicitly trusted private hosts and maps stale writes to conflicts', async () => {
   const loopback = createTimelineApi({ base: 'http://127.0.0.1:8080', token: '', fetcher: async () => new Response('{}') });
   assert.deepEqual(await (await loopback('/api/timelines')).json(), {});
   await assert.rejects(() => createTimelineApi({ base: 'http://timeline:80', token: 'secret' })('/api/timelines'), /HTTPS/);
+  let observedUrl;
+  const internal = createTimelineApi({ base: 'http://timeline', token: '', allowedHttpHosts: [' timeline '], fetcher: async (url) => { observedUrl = String(url); return new Response('[]'); } });
+  assert.deepEqual(await (await internal('/api/timelines')).json(), []);
+  assert.equal(observedUrl, 'http://timeline/api/timelines');
+  await assert.rejects(() => createTimelineApi({ base: 'http://timeline:8080', token: '', allowedHttpHosts: ['timeline'] })('/api/timelines'), /HTTPS/);
+  await assert.rejects(() => createTimelineApi({ base: 'http://example.com', token: '', allowedHttpHosts: ['timeline'] })('/api/timelines'), /HTTPS/);
+  await assert.rejects(() => createTimelineApi({ base: 'https://user:pass@example.com', token: '' })('/api/timelines'), /credentials/);
+  await assert.rejects(() => createTimelineApi({ base: 'https://example.com?token=unsafe', token: '' })('/api/timelines'), /query/);
+  await assert.rejects(() => createTimelineApi({ base: 'https://timeline.example.test', token: '' })('//example.com/api/timelines'), /configured origin/);
   const conflict = createTimelineApi({ base: 'https://timeline.example.test', token: 'test-token', fetcher: async () => new Response('stale', { status: 409 }) });
   await assert.rejects(() => conflict('/api/save/id.timeline'), /Revision conflict/);
 });

@@ -9,9 +9,9 @@ export interface TimelineRow {
 export class TimelineApi {
   readonly #request: ReturnType<typeof createTimelineApi>;
 
-  constructor(base: string, token: string) {
+  constructor(base: string, token: string, allowedHttpHosts: string[] = []) {
     if (!token) throw new Error('TIMELINE_TOKEN is required.');
-    this.#request = createTimelineApi({ base, token });
+    this.#request = createTimelineApi({ base, token, allowedHttpHosts });
   }
 
   async list(): Promise<TimelineRow[]> {

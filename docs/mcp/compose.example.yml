@@ -16,6 +16,7 @@ services:
       MCP_ALLOWED_HOST: timeline-mcp.mosvault.online
       MCP_ALLOWED_ORIGINS: https://timeline-mcp.mosvault.online,http://localhost,http://127.0.0.1
       TIMELINE_URL: http://timeline
+      TIMELINE_API_HTTP_HOSTS: timeline
       TIMELINE_SCOPE: limited
       TIMELINE_ALLOWED_IDS: REPLACE_WITH_DISPOSABLE_TIMELINE_ID
       TIMELINE_TOKEN_FILE: /run/secrets/timeline_api
@@ -45,8 +46,10 @@ secrets:
 volumes:
   timeline-mcp-backups:
     name: marketkernel-mcp-backups
+    external: true
   timeline-mcp-audit:
     name: marketkernel-mcp-audit
+    external: true
 
 networks:
   cloudflare-tunnel:

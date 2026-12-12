@@ -10,7 +10,7 @@ import { serveMcp } from './http.js';
 
 const auth = createAuthenticator();
 if (!auth) throw new Error('Cloudflare Access authentication must be configured.');
-const api = new TimelineApi(required('TIMELINE_URL'), await secret('TIMELINE_TOKEN'));
+const api = new TimelineApi(required('TIMELINE_URL'), await secret('TIMELINE_TOKEN'), (process.env.TIMELINE_API_HTTP_HOSTS || '').split(',').map((host) => host.trim()).filter(Boolean));
 const backupStore = new BackupStore(required('BACKUP_DIR'));
 const auditPath = resolve(process.env.AUDIT_PATH || '/var/log/marketkernel-mcp/audit.jsonl');
 const scopeMode = process.env.TIMELINE_SCOPE || 'limited';
