@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimelineApi } from '../../tools/timeline-api.mjs';
+import { TimelineApi } from '../dist/timeline-api.js';
 
 test('CLI and MCP share URL policy and bearer API behavior', async () => {
   const calls = [];
@@ -12,6 +13,21 @@ test('CLI and MCP share URL policy and bearer API behavior', async () => {
   assert.deepEqual(await (await request('/api/timelines')).json(), { ok: true });
   assert.equal(calls[0].url, 'https://timeline.example.test/api/timelines');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token');
+});
+
+test('MCP delete uses the configured same origin and exact revision', async () => {
+  let observed;
+  const origin = 'http://timeline';
+  const api = new TimelineApi(origin, 'test-token', ['timeline'], async (url, init) => {
+    observed = { url: String(url), init };
+    return new Response(null, { status: 204 });
+  });
+  await api.delete('fixture.timeline', 'rev-1');
+  assert.equal(observed.url, `${origin}/api/timelines/fixture.timeline`);
+  assert.equal(observed.init.method, 'DELETE');
+  assert.equal(observed.init.headers.Origin, origin);
+  assert.equal(observed.init.headers['If-Match'], 'rev-1');
+  assert.equal(observed.init.headers.Authorization, 'Bearer test-token');
 });
 
 test('shared API client permits HTTP only on loopback or explicitly trusted private hosts and maps stale writes to conflicts', async () => {

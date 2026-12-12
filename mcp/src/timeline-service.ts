@@ -7,6 +7,7 @@ export interface TimelineBackend {
   read(name: string): Promise<{ bytes: Uint8Array; revision: string }>;
   create(bytes: Uint8Array): Promise<{ name: string; revision: string }>;
   replace(name: string, revision: string, bytes: Uint8Array): Promise<{ name: string; revision: string }>;
+  delete(name: string, revision: string): Promise<void>;
 }
 
 export type ItemChange =
@@ -20,7 +21,6 @@ export interface ApplyChangesInput {
   settings?: Record<string, unknown>;
   items?: ItemChange[];
   attachments?: AttachmentInput[];
-  confirmItemRemoval?: boolean;
 }
 
 export interface AuditEntry extends Record<string, string> {
@@ -76,9 +76,6 @@ export class TimelineService {
     const settings = input.settings || {};
     const items = input.items || [];
     const attachments = input.attachments || [];
-    const removals = items.filter((change) => change.op === 'remove');
-    if (removals.length > 1) throw new Error('At most one item can be removed in a single call.');
-    if (removals.length && input.confirmItemRemoval !== true) throw new Error('Set confirmItemRemoval=true to confirm the requested item removal.');
     const settingsAllowed = new Set(['title', 'description', 'sources', 'author', 'lang', 'start', 'end', 'cover', 'anchor', 'style', 'view', 'meta']);
     for (const key of Object.keys(settings)) if (!settingsAllowed.has(key)) throw new Error(`Unsupported setting: ${key}`);
     const updated = structuredClone(doc);
@@ -108,16 +105,38 @@ export class TimelineService {
     return { id, revision: saved.revision, backupId, summary: `${items.length} item change(s), ${Object.keys(settings).length} setting change(s), ${attachments.length} attachment(s).` };
   }
 
-  async restore(id: string, expectedRevision: string, backupId: string, caller: string): Promise<{ id: string; revision: string; backupId: string }> {
+  async delete(id: string, expectedRevision: string, caller: string): Promise<{ id: string; backupId: string }> {
     const row = await this.findRow(id);
+    const { bytes, revision } = await this.readRow(row);
+    if (revision !== expectedRevision) throw new Error('Revision conflict: read the timeline again before deleting.');
+    const timelineId = idOf(row);
+    const backupId = await this.backups.save(timelineId, revision, bytes);
+    await this.recordAudit({ operation: 'delete', id: timelineId, caller, revision, backupId, outcome: 'requested' });
+    await this.api.delete(row.name, revision);
+    await this.recordAudit({ operation: 'delete', id: timelineId, caller, revision, backupId, outcome: 'success' });
+    return { id: timelineId, backupId };
+  }
+
+  async restore(id: string, expectedRevision: string | undefined, backupId: string, caller: string): Promise<{ id: string; revision: string; backupId?: string; restoredFrom?: string }> {
+    const row = (await this.scopedList()).find((item) => idOf(item) === id || item.name === id);
+    const previous = await this.backups.read(id, backupId);
+    if (!row) {
+      if (this.scopeMode !== 'all') throw new Error('Restoring a deleted timeline requires all-timeline MCP scope.');
+      await this.recordAudit({ operation: 'restore_deleted', id, caller, revision: 'missing', backupId, outcome: 'requested' });
+      const saved = await this.api.create(previous);
+      const restoredId = idOf(saved);
+      await this.recordAudit({ operation: 'restore_deleted', id, caller, revision: saved.revision, backupId, restoredAs: restoredId, outcome: 'success' });
+      return { id: restoredId, revision: saved.revision, restoredFrom: id };
+    }
+    if (!expectedRevision) throw new Error('Expected revision is required when restoring an existing timeline.');
     const { bytes: current, revision } = await this.readRow(row);
     if (revision !== expectedRevision) throw new Error('Revision conflict: read the timeline again before restoring.');
-    const previous = await this.backups.read(idOf(row), backupId);
-    const freshBackupId = await this.backups.save(idOf(row), revision, current);
-    await this.recordAudit({ operation: 'restore', id: idOf(row), caller, revision, backupId, outcome: 'requested' });
+    const timelineId = idOf(row);
+    const freshBackupId = await this.backups.save(timelineId, revision, current);
+    await this.recordAudit({ operation: 'restore', id: timelineId, caller, revision, backupId, outcome: 'requested' });
     const saved = await this.api.replace(row.name, revision, previous);
-    await this.recordAudit({ operation: 'restore', id: idOf(row), caller, revision: saved.revision, backupId: freshBackupId, outcome: 'success' });
-    return { id: idOf(row), revision: saved.revision, backupId: freshBackupId };
+    await this.recordAudit({ operation: 'restore', id: timelineId, caller, revision: saved.revision, backupId: freshBackupId, outcome: 'success' });
+    return { id: timelineId, revision: saved.revision, backupId: freshBackupId };
   }
 
   private async findRow(id: string): Promise<TimelineRow> {

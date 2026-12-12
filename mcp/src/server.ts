@@ -61,7 +61,7 @@ const handler = createMcpHandler(() => {
 
   server.registerTool('apply_timeline_changes', {
     title: 'Apply timeline changes',
-    description: 'Apply a revision-checked batch of event, period, and timeline setting edits. It verifies a persistent pre-change backup before publishing. Removing an item requires confirmItemRemoval=true; only one item may be removed per call. Entire timeline deletion is unavailable.',
+    description: 'Apply a revision-checked batch of event, period, and timeline setting edits, including item removals. It verifies a persistent pre-change backup before publishing. This tool is annotated destructive for client-side confirmation where supported; the server does not require an extra confirmation argument.',
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
       id: z.string().min(1).max(100),
@@ -72,21 +72,33 @@ const handler = createMcpHandler(() => {
         z.object({ op: z.literal('edit'), id: z.string().min(1), item: z.record(z.string(), z.unknown()) }),
         z.object({ op: z.literal('remove'), id: z.string().min(1) }),
       ])).max(100).optional(),
-      confirmItemRemoval: z.boolean().optional(),
       attachments: z.array(z.object({ role: z.enum(['cover', 'item', 'gallery']), itemId: z.string().optional(), dataBase64: z.string().max(8_000_000), caption: z.string().max(1000).optional(), credit: z.object({ author: z.string().optional(), source: z.string().optional(), license: z.string().optional(), url: z.string().url().optional() }).optional() })).max(10).optional(),
     },
-  }, async ({ id, expectedRevision, settings = {}, items = [], confirmItemRemoval, attachments = [] }, ctx) => {
-    const result = await service.apply({ id, expectedRevision, settings, items, confirmItemRemoval, attachments }, caller(ctx));
+  }, async ({ id, expectedRevision, settings = {}, items = [], attachments = [] }, ctx) => {
+    const result = await service.apply({ id, expectedRevision, settings, items, attachments }, caller(ctx));
     return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   });
 
-  server.registerTool('restore_timeline_backup', {
-    title: 'Restore timeline backup',
-    description: 'Restore a verified pre-change backup after checking the current revision. A fresh backup of the current timeline is saved first.',
+  server.registerTool('delete_timeline', {
+    title: 'Delete timeline',
+    description: 'Permanently remove a timeline from the timeline library after checking its current revision. A verified private pre-delete archive is saved first and its backupId is returned. This tool is annotated destructive for client-side confirmation where supported; the server does not require an extra confirmation argument.',
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
       id: z.string().min(1).max(100),
       expectedRevision: z.string().min(1).max(100),
+    },
+  }, async ({ id, expectedRevision }, ctx) => {
+    const result = await service.delete(id, expectedRevision, caller(ctx));
+    return { content: [{ type: 'text', text: JSON.stringify({ ...result, summary: 'Deleted timeline; a verified private pre-delete archive was retained.' }) }] };
+  });
+
+  server.registerTool('restore_timeline_backup', {
+    title: 'Restore timeline backup',
+    description: 'Restore a verified backup. When the timeline exists, its current revision is required and a fresh backup is saved first. When a timeline was deleted, restore recreates its archive under a new ID and reports the new ID. This tool is annotated destructive for client-side confirmation where supported; the server does not require an extra confirmation argument.',
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    inputSchema: {
+      id: z.string().min(1).max(100),
+      expectedRevision: z.string().min(1).max(100).optional(),
       backupId: z.string().min(1).max(200),
     },
   }, async ({ id, expectedRevision, backupId }, ctx) => {
