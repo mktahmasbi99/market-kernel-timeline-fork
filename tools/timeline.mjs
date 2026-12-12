@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import sharp from 'sharp';
 import { load } from './load.mjs';
+import { createTimelineApi } from './timeline-api.mjs';
 
 const { readArchive, bytesSource, ZipWriter, memorySink, isJunk, readDoc, serializeDoc } = await load('core/archive', 'core/zip', 'core/model');
 const base = process.env.TIMELINE_URL || '';
@@ -16,19 +17,7 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const keyFor = (id) => `${id.replace(/\.timeline$/, '')}`;
 /** @param {Response} response @returns {Promise<any>} */
 const responseJson = async (response) => /** @type {any} */ (await response.json());
-const api = async (path, init = {}) => {
-  if (!base) throw new Error('Set TIMELINE_URL.');
-  const url = new URL(path, base);
-  if (!['https:', 'http:'].includes(url.protocol) || (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('TIMELINE_URL must use HTTPS (HTTP is allowed only on loopback).');
-  const headers = { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  const response = await fetch(url, { ...init, headers });
-  if (!response.ok) {
-    const body = await response.text();
-    if (response.status === 409) throw new Error('Revision conflict: read the timeline again before applying changes.');
-    throw new Error(`Server returned ${response.status}${body ? `: ${body}` : ''}`);
-  }
-  return response;
-};
+const api = createTimelineApi({ base, token });
 const jsonFile = async (path) => JSON.parse(await readFile(path, 'utf8'));
 async function list() {
   const rows = /** @type {any[]} */ (await responseJson(await api('/api/timelines')));

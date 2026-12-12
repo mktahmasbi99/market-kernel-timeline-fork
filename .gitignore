@@ -30,3 +30,7 @@ npm-debug.log*
 .DS_Store
 ._*
 Thumbs.db
+
+# MCP generated files and installed dependencies
+mcp/node_modules/
+mcp/dist/

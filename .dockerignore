@@ -1,4 +1,15 @@
 .git
 .github
 node_modules
+mcp/node_modules
+mcp/dist
 build
+private
+*.timeline
+.env
+.env.*
+**/secrets/**
+**/*.secret
+**/*.token
+**/credentials.json
+**/cloudflared*.json
