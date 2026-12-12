@@ -1,9 +1,7 @@
 services:
   timeline-mcp:
-    build:
-      context: ../..
-      dockerfile: mcp/Dockerfile
-    image: marketkernel-timelines-mcp:dev
+    image: ghcr.io/mktahmasbi99/market-kernel-timeline-fork-mcp:dev
+    container_name: marketkernel-timelines-mcp
     restart: unless-stopped
     init: true
     read_only: true

@@ -45,9 +45,35 @@ jobs:
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18086/library/index.json)
           test "$status" = 404
           echo "TIMELINE_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Build and smoke-test the MCP image
+        run: |
+          mcp_image="ghcr.io/${GITHUB_REPOSITORY}-mcp:dev"
+          docker build --pull --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --file mcp/Dockerfile --tag "$mcp_image" .
+          docker run --detach --rm --name marketkernel-mcp-smoke --network none \
+            --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 64 --memory 256m --cpus 0.5 \
+            --tmpfs /tmp:size=16m,noexec,nosuid,nodev \
+            --env PORT=8080 --env HOST=0.0.0.0 \
+            --env MCP_ALLOWED_HOST=timeline-mcp.mosvault.online \
+            --env ACCESS_ISSUER=https://smoke.cloudflareaccess.com \
+            --env ACCESS_AUDIENCE=smoke-audience \
+            --env ACCESS_ALLOWED_EMAIL=smoke@example.invalid \
+            --env TIMELINE_URL=http://127.0.0.1:9 \
+            --env TIMELINE_TOKEN=smoke-token \
+            --env TIMELINE_SCOPE=limited --env TIMELINE_ALLOWED_IDS=smoke \
+            "$mcp_image"
+          trap 'docker stop marketkernel-mcp-smoke' EXIT
+          docker exec marketkernel-mcp-smoke node -e "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+          status=$(docker exec marketkernel-mcp-smoke node -e "const http=require('node:http');const q=http.request({hostname:'127.0.0.1',port:8080,path:'/mcp',method:'POST',headers:{host:'timeline-mcp.mosvault.online','content-type':'application/json'}},r=>{process.stdout.write(String(r.statusCode));process.exit(r.statusCode===401?0:1)});q.on('error',()=>process.exit(1));q.end(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'smoke',version:'1'}}}))")
+          test "$status" = 401
+          echo "MCP_IMAGE=$mcp_image" >> "$GITHUB_ENV"
       - name: Push to GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$TIMELINE_IMAGE"
+          docker push "$MCP_IMAGE"

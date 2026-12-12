@@ -28,12 +28,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
 
       - run: npm ci
+      - run: npm ci --prefix mcp
       - run: npm run typecheck
       - run: npm test
       # build.mjs fails on anything the page would fetch from elsewhere (assertSelfContained).
       - run: npm run build
+      - run: npm --prefix mcp run build
+      - run: npm --prefix mcp test
 
       # ubuntu-latest ships Chrome at /usr/bin/google-chrome, where tools/chrome.mjs looks.
       # The page and the PWA (build/pages/: the worker, the manifest, offline, updates).
