@@ -7,6 +7,7 @@ RUN npm ci --prefix mcp
 COPY tools/load.mjs ./tools/load.mjs
 COPY tools/timeline-api.mjs tools/timeline-api.d.mts ./tools/
 COPY src/core ./src/core
+COPY src/locales/ru.json ./src/locales/ru.json
 COPY mcp/tsconfig.json ./mcp/tsconfig.json
 COPY mcp/src ./mcp/src
 RUN npm --prefix mcp run build
@@ -22,6 +23,7 @@ COPY --from=build --chown=node:node /app/mcp/dist ./mcp/dist
 COPY --from=build --chown=node:node /app/tools/load.mjs ./tools/load.mjs
 COPY --from=build --chown=node:node /app/tools/timeline-api.mjs ./tools/timeline-api.mjs
 COPY --from=build --chown=node:node /app/src/core ./src/core
+COPY --from=build --chown=node:node /app/src/locales/ru.json ./src/locales/ru.json
 USER node
 EXPOSE 8080
 CMD ["node", "/app/mcp/dist/server.js"]

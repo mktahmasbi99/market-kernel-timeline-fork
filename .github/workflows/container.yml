@@ -60,6 +60,7 @@ jobs:
             --read-only --cap-drop ALL --security-opt no-new-privileges \
             --pids-limit 64 --memory 256m --cpus 0.5 \
             --tmpfs /tmp:size=16m,noexec,nosuid,nodev \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/mcp/test/container-smoke.mjs,dst=/tmp/container-smoke.mjs,readonly" \
             --env PORT=8080 --env HOST=0.0.0.0 \
             --env MCP_ALLOWED_HOST=timeline-mcp.mosvault.online \
             --env ACCESS_ISSUER=https://smoke.cloudflareaccess.com \
@@ -85,6 +86,7 @@ jobs:
             sleep 0.5
           done
           test "$healthy" = 1
+          docker exec marketkernel-mcp-smoke node /tmp/container-smoke.mjs
           status=$(docker exec marketkernel-mcp-smoke node -e "const http=require('node:http');const q=http.request({hostname:'127.0.0.1',port:8080,path:'/mcp',method:'POST',headers:{host:'timeline-mcp.mosvault.online','content-type':'application/json'}},r=>{process.stdout.write(String(r.statusCode));r.resume()});q.on('error',()=>process.exit(1));q.end(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'smoke',version:'1'}}}))")
           echo "Unauthenticated MCP HTTP status: $status"
           test "$status" = 401
