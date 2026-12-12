@@ -607,7 +607,7 @@ try {
   await chrome.click(tab, '#home');
   await chrome.until(tab, "!document.getElementById('start').hidden");
   await chrome.click(tab, '#new-timeline');
-  await chrome.until(tab, "!!document.querySelector('dialog[open] #timeline-title')");
+  await chrome.until(tab, "!!document.querySelector('dialog[open] #timeline-title') && !!document.querySelector('dialog[open] #timeline-lang')");
   check('a new file is in the interface’s language unless picked otherwise', await ev(tab, "document.getElementById('timeline-lang').value"), 'en');
   const pasteImage = (selector, name, color) => `(async () => {
     const c = document.createElement('canvas'); c.width = 640; c.height = 480;
