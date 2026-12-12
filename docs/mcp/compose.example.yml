@@ -1,6 +1,6 @@
 services:
   timeline-mcp:
-    image: ghcr.io/mktahmasbi99/market-kernel-timeline-fork-mcp:dev
+    image: ghcr.io/mktahmasbi99/market-kernel-timeline-fork:mcp-dev
     container_name: marketkernel-timelines-mcp
     restart: unless-stopped
     init: true

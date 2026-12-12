@@ -47,7 +47,11 @@ jobs:
           echo "TIMELINE_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Build and smoke-test the MCP image
         run: |
-          mcp_image="ghcr.io/${GITHUB_REPOSITORY}-mcp:dev"
+          mcp_tag=dev
+          if [ "$GITHUB_REF_NAME" = master ]; then
+            mcp_tag=latest
+          fi
+          mcp_image="ghcr.io/$GITHUB_REPOSITORY:mcp-$mcp_tag"
           docker build --pull --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
