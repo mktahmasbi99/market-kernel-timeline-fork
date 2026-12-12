@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify and back up MarketKernel timeline and MCP data volumes
+Requires=docker.service
+After=docker.service local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/marketkernel-mcp-backup
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle
+ProtectHome=true
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true

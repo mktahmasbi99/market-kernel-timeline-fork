@@ -46,7 +46,9 @@ secrets:
 
 volumes:
   timeline-mcp-backups:
+    name: marketkernel-mcp-backups
   timeline-mcp-audit:
+    name: marketkernel-mcp-audit
 
 networks:
   cloudflare-tunnel:
