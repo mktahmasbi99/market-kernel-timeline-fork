@@ -1,11 +1,10 @@
 /** Zoom arithmetic, the scale bar and the ruler's ticks (Task §2.2, §11). */
 import { checker, load } from '../tools/load.mjs';
 
-const m = await load('core/scale', 'core/ruler', 'core/dates', 'core/i18n');
+const m = await load('core/scale', 'core/ruler', 'core/dates', 'core/text');
 const { PRESETS, presetsFor, pxPerDayOf, describeScale, specText, scaleBar, nearestPreset, stepPreset, zoomAt, dayAt, xOf, fitView, zoomLimits, clampCenter, MAX_PX_PER_DAY } = m;
-const { ruler, anchorRuler, majorStep, eraBoundaryLabel, dayOf, YEAR_DAYS, setLanguage } = m;
+const { ruler, anchorRuler, majorStep, eraBoundaryLabel, dayOf, YEAR_DAYS } = m;
 const { check, done } = checker();
-setLanguage('en');
 const NB = ' ';
 
 // Scale.
@@ -80,7 +79,6 @@ check('major labels are ≥ 80 px apart', tooClose, 0);
 check('the era boundary is labelled 1 BC | AD 1', boundaryMissing, 0);
 check('no year 0 on the ruler', yearZero, 0);
 check('the boundary label', eraBoundaryLabel('en'), `1${NB}BC | AD${NB}1`);
-check('ru boundary label', eraBoundaryLabel('ru'), `1${NB}до${NB}н.${NB}э. | 1${NB}г.${NB}н.${NB}э.`);
 
 {
   const r = ruler(dayOf(1500, 1, 1), dayOf(1800, 1, 1), 100 / (YEAR_DAYS * 100), 'en');

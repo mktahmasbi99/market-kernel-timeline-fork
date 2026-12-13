@@ -5,7 +5,7 @@
  * credit, under the same content-hash name.
  */
 
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import type { ImageInfo } from '../core/model';
 import { h } from './dom';
 import { openPicker, PICKER_TYPES, readTimeline } from './files';
@@ -65,7 +65,7 @@ export async function pickFromLibrary(fresh = false): Promise<Picked | null> {
   const store = new ImageStore(archive, prefix, (hash) => doc.images[hash]?.ext);
   const hashes = Object.keys(doc.images);
   if (!hashes.length) {
-    toast(t('library', '{name} has no pictures.', { name: chosen.file.name }));
+    toast(interpolate('{name} has no pictures.', { name: chosen.file.name }));
     return null;
   }
   let picked: string | null = null;
@@ -111,7 +111,7 @@ export async function pickFromLibrary(fresh = false): Promise<Picked | null> {
     );
     grid.append(button);
   }
-  const another = h('button', { class: 'link-button', type: 'button' }, t('library', 'Another file…'));
+  const another = h('button', { class: 'link-button', type: 'button' }, interpolate('Another file…'));
   const body = h('div', {}, h('p', { class: 'dialog-text' }, doc.title), grid, h('p', { class: 'library-more' }, another));
   let again = false;
   another.addEventListener('click', () => {
@@ -119,12 +119,12 @@ export async function pickFromLibrary(fresh = false): Promise<Picked | null> {
     (another.closest('dialog') as HTMLDialogElement | null)?.close();
   });
   const answer = await dialog({
-    title: t('library', 'Image from a library'),
+    title: interpolate('Image from a library'),
     body,
     className: 'dialog--wide',
     buttons: [
-      { label: t('ui', 'Cancel'), value: 'cancel' },
-      { label: t('library', 'Use this picture'), value: 'use', primary: true },
+      { label: interpolate('Cancel'), value: 'cancel' },
+      { label: interpolate('Use this picture'), value: 'use', primary: true },
     ],
     check: (value) => value !== 'use' || picked !== null,
   });
@@ -134,7 +134,7 @@ export async function pickFromLibrary(fresh = false): Promise<Picked | null> {
     const info = structuredClone(doc.images[picked]!);
     const { thumb, image } = await store.bytes(picked);
     if (!image) {
-      toast(t('library', 'That picture is missing from its file.'), { kind: 'error' });
+      toast(interpolate('That picture is missing from its file.'), { kind: 'error' });
       return null;
     }
     return { hash: picked, info, image: { ext: info.ext, thumb: thumb ?? image, image } };

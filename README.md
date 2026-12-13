@@ -1,19 +1,15 @@
 # Timeline
 
-**English** · [Русский](docs/readme/README.ru.md)
+**English**
 
 A chronology viewer and editor in one HTML file. Time runs left to right, things
 sit on it, you can grab them.
 
 Timeline opens `.timeline` files — one per chronology: world history, the history of a
-country, of science, of one's own life. A file is written in one language (a history of
-flight in Russian is `flight.ru.timeline`, beside `flight.en.timeline`) and holds its own
-texts and pictures; renamed to `.zip` it is a folder with a readable `timeline.json` and
-ordinary images. The page holds no data at all, never touches the network, and works from a
+country, of science, of one's own life. A file holds its own texts and pictures; renamed to `.zip`, it is a folder with a readable
+`timeline.json` and ordinary images. The page holds no data at all, never touches the network, and works from a
 disk.
 
-- **The app**: open [time.marketkernel.com](https://time.marketkernel.com/) — a shelf of
-  chronologies to read, installable and offline.
 - **The file**: `timeline-<tag>.html` from [Releases](https://github.com/MarketKernel/timeline/releases)
   — the same page in one file: download it, double-click it, open a `.timeline`.
 
@@ -21,7 +17,8 @@ disk.
 
 - **Open** a `.timeline` with the button, by dropping it on the page, or (in the installed
   app) by double-clicking it in the Finder or Explorer. Recent files are on the start
-  screen; the browser remembers where they are, never what is in them.
+  screen; the standalone app keeps that list in the browser, while the NAS app shares it
+  from the mounted timelines folder across browsers.
 - **Move**: drag to pan (with inertia), the wheel or the trackpad to pan, Ctrl/⌘ + wheel or
   a pinch to zoom around the pointer, a double click to zoom in (with Shift: out). The
   mini-map at the bottom shows everything; drag its frame or click anywhere on it.
@@ -34,7 +31,7 @@ disk.
 - **Read**: a click on a card, a bar or an era opens its details — the picture with its
   caption and credit, the date as precisely as the source gives it, references, the text,
   links, and previous/next in time. Search with `/` across titles, texts and references.
-  The file's texts are shown in its own language whatever the interface speaks.
+  The interface is always English; timeline text and language metadata are preserved as written.
 - **Second ruler**: years counted from the file's anchor (from a city's founding, from the
   first flight, the age in a life), set in Timeline settings or with "Count years from here"
   on an item. Select a period and the ruler shows that person's age.
@@ -73,8 +70,8 @@ disk.
   first.
 - **Timeline settings** (the pencil at the start of the edit bar) belong to the file, not to
   the reader: its title, description and cover (any picture — chosen, from a library file,
-  pasted or dropped); its **author**, if you like (a name, a website, a contact); the language
-  of its texts; where it **begins and ends** (its first and
+  pasted or dropped); its **author**, if you like (a name, a website, a contact); where it
+  **begins and ends** (its first and
   last item, a date, or the present day — with an end the strip stops there, as it does at
   the start); the **second ruler** (years from a date: an age, a city's years); the scale it
   opens at; and its **look** — the colour of the paper (kept in its
@@ -130,6 +127,21 @@ at that date.
 
 ## Privacy and security
 
+### Mosvault CLI
+
+The repository CLI can read and edit the self-hosted archive library over Tailscale.
+Set `TIMELINE_URL` to the NAS HTTPS address and `TIMELINE_TOKEN` to the dedicated
+bearer token; configure the matching server secret as `TIMELINE_CLI_TOKEN`. On the
+Mac, run `npm run timeline -- list`, `search <text>`,
+`create manifest.json`, `apply <id> <revision> batch.json`, `download <id>`, or
+`restore <id> <current-revision> <backup-file>`. `apply` and `restore` save the
+current archive in `~/.timeline-cli/backups` before replacement; set
+`TIMELINE_BACKUP_DIR` to choose another private folder. An apply batch uses
+`{"settings":{"title":"…"},"items":[{"op":"edit","id":"event-id","item":{…}}]}`;
+item changes must explicitly say `add`, `edit`, or `remove`. Attachments use an
+`attachments` array with `{ "file": "photo.jpg", "role": "cover" }`, or an
+`itemId` and role `item` or `gallery`, plus optional `caption` and `credit`.
+
 - The single file's Content-Security-Policy is `default-src 'none'; connect-src 'none'`:
   the page cannot fetch anything, anywhere. Its one inline script is pinned by hash.
   Images and the background music are played from `blob:` URLs read out of the open file
@@ -183,24 +195,20 @@ Node 22+ and a local Chrome (for the browser tests, the screenshots and the icon
 build, and Node's own types (`@types/node`) so that `npm run typecheck` checks `tools/` and
 `tests/` too.
 
-## Translations
+## Interface language
 
-The English text lives in the code: `t('context', 'English text')`,
-`tn('context', '{count} item', '{count} items', n)`, `data-i18n` in the template. Other
-languages are `src/locales/<code>.json`. `npm run i18n` prints what a dictionary lacks or
-no longer needs; `tests/i18n.mjs` fails on either. A new language is one JSON file and one
-line in `LANGUAGES` (`src/core/i18n.ts`). Content is not translated by the app: a `.timeline`
-is written in one language, and another language is another file.
+The interface, settings, and date labels are English. New timelines use `lang: "en"`; existing timelines keep their original `lang` metadata and text when saved.
 
-`.github/workflows/test.yml` builds and tests every push and pull request and keeps
-`build/timeline.html` as an artifact; a push to `main` runs it through `pages.yml`.
+`.github/workflows/test.yml` builds and tests pull requests and other feature branches and
+keeps `build/timeline.html` as an artifact. The container workflow calls it before publishing
+the `dev` and `latest` images.
 
 ## Versions and releases
 
 The version is written in one place, `package.json`. The build puts it into the page (the
 start screen, the settings, `meta.generator` of every file saved) and into the PWA's cache
 name. A build of the commit tagged `v<version>` shows it as it is; any other adds its
-commit, `0.1.0+1a2b3c4`, so a page from `main` on GitHub Pages is not taken for the release.
+commit, `0.1.0+1a2b3c4`, so ordinary branch builds are not mistaken for releases.
 
 ```sh
 npm version minor           # 0.1.0 -> 0.2.0: package.json, package-lock.json, a commit and the tag v0.2.0
@@ -210,41 +218,23 @@ git push --follow-tags      # the tag starts .github/workflows/release.yml
 The release workflow stops if the tag and `package.json` disagree, then attaches
 `timeline-<tag>.html` and `SHA256SUMS.txt`.
 
-## GitHub Pages
-
-The app at [time.marketkernel.com](https://time.marketkernel.com/) is this repository's
-GitHub Pages. `.github/workflows/pages.yml` runs `test.yml` on every push to `main`, then builds and deploys
-`build/pages/` to GitHub Pages (Settings → Pages → Source: GitHub Actions). Each deploy
-changes the cache name in `sw.js`, so the browser picks up the new worker by itself; the
-installed app downloads the new version and waits for Update. An installed PWA runs
-whatever the last deploy put there, while a downloaded file stays the version it is: for a
-version fixed on disk, take `timeline-<tag>.html` from a release and compare it with
-`SHA256SUMS.txt`.
-
-The PWA can show a shelf of chronologies beside it on the site (`library/index.json` and
-the files it lists). `npm run build` puts none there; `npm run build -- --library DIR` copies
-`DIR` to `build/pages/library/`. The Pages workflow builds with this repository's `library/`:
-an `index.json` whose files and covers are on another site, by https:// address.
-[docs/format.md](docs/format.md#a-library) describes a library, and
-`node tools/check.mjs library/` checks one.
-
 ## Layout
 
 | Path | |
 | --- | --- |
 | `build.mjs` | bundles `src/` into `build/timeline.html` (CSP, hash-pinned script, self-containment checks) and `build/pages/` |
-| `src/core/dates.ts` | day numbers, precision, display in en/ru, parsing of source dates |
+| `src/core/dates.ts` | day numbers, precision, English display and parsing of source dates |
 | `src/core/scale.ts` | the zoom: the presets (those a file can be shown at), "1 px = 1 year", the scale bar, the view |
 | `src/core/ruler.ts` | ticks at any zoom, no year 0, the anchor ruler |
 | `src/core/layout.ts` | cards in rows, over each other where they must; bars packed into rows |
 | `src/core/zip.ts` | the zip: lazy reader, streamed writer, byte-for-byte copies |
-| `src/core/library.ts` | a library's `index.json`: its rules, and which language of a chronology the shelf shows |
+| `src/core/library.ts` | a library's `index.json`: its rules, and English chronology entries the shelf shows |
 | `src/core/archive.ts` | reading a `.timeline` as the page and `tools/check.mjs` both do: the zip, `timeline.json`, the missing pictures and music |
 | `src/core/model.ts` | the file's types, field-by-field validation, deterministic output |
 | `src/core/commands.ts` | the undo stack |
 | `src/core/eras.ts` | eras as a list: each row where an era begins, the end the day before the next; read, checked, written back |
 | `src/core/style.ts` | a file's paper colour → the paper tones of the light and the dark theme (OKLCH) |
-| `src/core/search.ts`, `markdown.ts`, `exif.ts`, `hash.ts`, `templates.ts`, `i18n.ts` | search, text, photo dates, hashes, a new file's id, languages |
+| `src/core/search.ts`, `markdown.ts`, `exif.ts`, `hash.ts`, `templates.ts`, `text.ts` | search, text, photo dates, hashes and English interface strings |
 | `src/app/view.ts` | the strip: cards, dots, eras, bars, rulers, panning and zooming |
 | `src/app/minimap.ts`, `details.ts`, `gallery.ts`, `search.ts`, `reading.ts` | the mini-map, the details panel, its pictures and full screen, search, keyboard |
 | `src/app/editing.ts`, `editor.ts` | edit mode on the strip (the edit bar, adding, drags, resizing, dropped photos, the keys); an item's dialog |
@@ -257,9 +247,9 @@ an `index.json` whose files and covers are on another site, by https:// address.
 | `src/app/properties.ts`, `look.ts` | Timeline settings and New timeline: the file's texts, cover, dates, second ruler, opening scale and look; the look on the page |
 | `src/app/music.ts` | a timeline's background music: playing, fading, pausing, the toolbar's speaker |
 | `src/app/main.ts`, `settings.ts`, `ui.ts` | start-up, toolbar, settings, toasts and dialogs |
-| `library/index.json` | the shelf of this repository's GitHub Pages: chronologies kept on another site, by address (`npm run build -- --library library`) |
+| `library/index.json` | optional sample shelf catalog for PWA builds (`npm run build -- --library library`) |
 | `assets/` | the icon and the PWA's icons (`tools/icons.mjs` renders them from `icon.svg`) |
-| `tools/` | `check` (files and libraries, as the app reads them), `shots`, `icons`, `i18n`, `chrome` (DevTools protocol), `load` (src/ for Node), `sample` (test files) |
+| `tools/` | `check` (files and libraries, as the app reads them), `shots`, `icons`, `chrome` (DevTools protocol), `load` (src/ for Node), `sample` (test files) |
 | `docs/format.md` | the `.timeline` file and a library, for whoever makes them |
 | `tests/` | unit tests per module; `app.mjs` and `pwa.mjs` in headless Chrome |
 

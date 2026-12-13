@@ -10,19 +10,18 @@ disagree, the code is right and this page is a bug.
 **Contents:** [In short](#in-short) · [A first file](#a-first-file-step-by-step) ·
 [The container](#the-container) · [timeline.json](#timelinejson) · [Dates](#dates) ·
 [Items](#items) · [Pictures](#pictures) · [Music](#music) · [The rest of the file](#the-rest-of-the-file) ·
-[Languages](#languages) · [Limits](#limits) · [A library](#a-library) ·
+[Limits](#limits) · [A library](#a-library) ·
 [Checking](#checking) · [For agents](#for-agents)
 
 ## In short
 
 - A **chronology** is one `.timeline` file: a zip holding `timeline.json` and, beside it,
   the pictures and the music it uses.
-- A file is written in **one language**. The same chronology in Russian is another file.
+- A file stores its original text and language metadata. The interface is English; saving does not change `lang`. New files use `en`.
 - A **library** is a folder `library/` next to the PWA's `index.html` on a website:
   `.timeline` files, their covers and `index.json`, which lists them — or lists files kept
-  on another site, by address. The PWA's start screen shows it as a shelf, as at
-  [time.marketkernel.com](https://time.marketkernel.com/). The single-file `timeline.html` has no shelf: it opens files
-  from the disk.
+  on another site, by address. The PWA's start screen shows the library as a shelf. The
+  single-file `timeline.html` has no shelf: it opens files from the disk.
 - Timeline itself contains no chronologies. Files are made elsewhere: by hand, by a
   script or by an agent, or in the app ("New timeline", then Save).
 - Check what you made with `node tools/check.mjs` (see [Checking](#checking)). It reads
@@ -80,7 +79,7 @@ audio/<hash>.<ext>       the background music (optional)
   fine and survives a save in the app untouched.
 - **Order:** any. The app writes `timeline.json` first; you do not have to.
 - **Name:** `<chronology>.<lang>.timeline` by convention (`moon.en.timeline`,
-  `moon.ru.timeline`). The app does not care about the name.
+  `chronology.en.timeline`). The app does not care about the name.
 
 `.timeline` is only a name: rename the file to `.zip` and any tool opens it. The app also
 opens a bare `timeline.json` (no pictures). This is meant for authors working on a draft.
@@ -96,7 +95,7 @@ app never shows a blank screen for one mistake.
 | --- | --- | --- |
 | `format` | `"timeline"` | **Required.** Anything else is refused: "This is not a timeline". |
 | `version` | integer ≥ 1 | `1` today. A larger number opens with a "made by a newer version" warning. |
-| `lang` | BCP 47 code | The language of every text in the file: `en`, `ru`, `pt-BR`. English when left out. |
+| `lang` | BCP 47 code | The language of every text in the file: `en`, `fr`, `pt-BR`. English when left out. |
 | `meta` | object | `id`, `kind`, `created`, `modified`, `generator`: see below. |
 | `title` | string | The chronology's name. "Untitled" when left out. |
 | `description` | string | What it is about, a sentence or two. Kept in the file and edited in Timeline settings. |
@@ -115,7 +114,7 @@ app never shows a blank screen for one mistake.
 
 | Field | | |
 | --- | --- | --- |
-| `id` | `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` | The file's identity. Make it unique per file **and per language** (`moon-en`, `moon-ru`). The app remembers a reader's position and unsaved drafts by it. |
+| `id` | `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` | The file's identity. Make it unique per file (`moon-en`). The app remembers a reader's position and unsaved drafts by it. |
 | `kind` | `"history"` \| `"life"` | `history` (the default) opens on the whole chronology. `life` opens at today, with weeks on the ruler. |
 | `created`, `modified` | string | Dates, `"2026-10-17"`. The app sets `created` when it makes a file and `modified` on save; ⓘ beside the title shows `created`. |
 | `generator` | string | What wrote the file: `"timeline 0.1.0"`, `"my-script 2"`. |
@@ -138,7 +137,7 @@ than you know it to be:** a year alone is a valid date.
 | `y` | integer, −999,999 … 999,999 | **Astronomical year:** year `0` is 1 BC, `-1` is 2 BC. **A year N BC is written `1 − N`:** 4004 BC → `-4003`, 1446 BC → `-1445`, AD 30 → `30`. |
 | `m` | 1–12 | The month; leave it out for a year-only date. |
 | `d` | 1 … days in that month | The day. Only with `m`. 29 February only in a leap year (proleptic Gregorian). |
-| `approx` | `true` | Shown as "c." (Russian «ок.»). Leave it out rather than writing `false`. |
+| `approx` | `true` | Shown as "c.". Leave it out rather than writing `false`. |
 | `spread` | number, > 0, ≤ 100,000 | Give or take this many **years**: a soft halo around the dot. |
 
 - **Calendar:** there is one axis, the proleptic Gregorian calendar. Dates are not
@@ -325,17 +324,9 @@ through an edit and a save unchanged. Inside a date only `y`, `m`, `d`, `approx`
 on an item), and a newer Timeline may add fields an older one keeps without understanding.
 Do not rely on unknown fields being shown.
 
-## Languages
+## Language metadata
 
-- **One language per file.** `lang` names it, and every text is a plain string in it. No
-  `{ "en": …, "ru": … }` objects: they are not understood, and the field is dropped.
-- **A translation is a copy** of the file with the texts translated, its own `lang` and
-  its own `meta.id` (`moon-en`, `moon-ru`). Keep item ids, dates, pictures and hashes the
-  same, so the two files stay comparable.
-- Dates, rulers and buttons follow the reader's interface language. The texts are shown
-  as written, whatever the interface speaks.
-- On a shelf, the files of one chronology share a `group` (see below). The reader sees one
-  cover, in their language when there is a file in it, with the others listed under it.
+`lang` describes the text already stored in the file. The editor preserves it; new timelines use `en`. Unicode text remains supported. The interface and date labels are English.
 
 ## Limits
 
@@ -366,7 +357,6 @@ index.html, sw.js, manifest.webmanifest …     the PWA (build/pages/)
 library/
   index.json                                  the list (required)
   moon.en.timeline                            the files
-  moon.ru.timeline
   flight.en.timeline
   covers/moon.webp                            covers (optional)
 ```
@@ -385,14 +375,6 @@ library/
       "kind": "history", "span": "1957 – 1975",
       "items": 42, "images": 12, "size": 5242880,
       "cover": "covers/moon.webp"
-    },
-    {
-      "id": "moon-ru", "group": "moon", "lang": "ru",
-      "file": "moon.ru.timeline",
-      "title": "К Луне", "description": "Космическая гонка от спутника до «Аполлона-17».",
-      "kind": "history", "span": "1957 – 1975",
-      "items": 42, "images": 12, "size": 5243112,
-      "cover": "covers/moon.webp"
     }
   ]
 }
@@ -402,19 +384,19 @@ library/
 | --- | --- | --- |
 | `format`, `version` | `"timeline-library"`, `1` | What the list is. |
 | `id` | string | Unique in the list. Use the file's `meta.id`. |
-| `group` | string | The chronology this file is one language of: the same for `moon.en` and `moon.ru`. One cover per group on the shelf. |
-| `lang` | string | The file's `lang`. Which file a reader sees: their interface's language, else English, else the first in the list. |
+| `group` | string | A set of entries for one chronology. The English shelf shows `en` entries. |
+| `lang` | string | The file's text-language metadata; the English shelf shows `en` entries only. |
 | `file` | path or address | The `.timeline`, relative to `library/`, or an `https://` address on another site (see [Files on another site](#files-on-another-site)). |
-| `title` | string | Under the cover, in the file's language. |
+| `title` | string | Under the cover, in its entry. |
 | `description` | string | The cover's tooltip. May be empty. |
 | `kind` | `history` \| `life` | The file's `meta.kind`. |
-| `span` | string | Shown under the title as it is: write it in the file's language (`"1957 – now"`, `"1957 – сейчас"`). May be empty when `items` is `0`: such a file shows its picture count instead. |
+| `span` | string | Shown under the title as written. May be empty when `items` is `0`: such a file shows its picture count instead. |
 | `items` | integer | The number of items, shown as "42 items". If `0`, the shelf shows `images` as "12 pictures" instead, which suits a file that is a collection of pictures. |
 | `images` | integer | The number of entries in the file's `images`. |
 | `size` | integer | The file's size in bytes, shown beside "Keep offline". |
 | `cover` | path, address or `null` | A picture relative to `library/`, or an `https://` address (WebP, PNG, JPEG or SVG). The shelf shows it 3 : 2, cropped to fill; 480 × 320 px is plenty. `null` shows a plain cover. |
 
-The shelf shows the chronologies in the order of `files`, each where its first file is.
+The shelf shows English entries in the order of `files`.
 
 ### Files on another site
 
@@ -441,16 +423,14 @@ it lists may be on another site, by full address:
   first.
 - `tools/check.mjs` does not fetch them: check the files where they are made.
 
-### Publishing and updating
+### Using and updating a shelf
 
 - **Same site, or a site the build was told about.** The PWA fetches from its own origin,
   and from the other sites its library's `index.json` lists files on (above). `index.json`
   itself must be beside the PWA.
-- **This repository's GitHub Pages:** `npm run build` empties `build/pages/`, and the
-  Pages workflow (`.github/workflows/pages.yml`) uploads that folder as it is. It builds with
-  `--library library`, which copies this repository's `library/` into
-  `build/pages/library/` and lets the page reach the sites its `index.json` names. Your own
-  server: put `library/` beside `index.html`, or build with `--library` as well.
+- **Include a shelf in a PWA build:** `npm run build -- --library DIR` copies `DIR` beside
+  the PWA's `index.html` and allows it to reach the sites named in that library's `index.json`.
+  To use your own shelf, put `library/` beside `index.html` or build with `--library DIR`.
 - **"Keep offline"** stores a file in the browser, and the stored copy is used first
   after that. `index.json` is always fetched fresh when online. **To publish a changed
   file, give it a new name** (`moon.en.2.timeline`) and point `index.json` at it, or
@@ -492,13 +472,12 @@ To make a chronology:
 5. Pictures: for each, make `images/<hash>.webp` (≤ 1280 px) and `thumbs/<hash>.webp`
    (192 px), hash the large file, add the `images` entry with `ext`, the real `w` and `h`,
    a `caption` and a `credit` with the license. Never write image bytes into the JSON.
-6. Set `meta.id` (unique, with the language: `moon-en`), `meta.kind`, `lang`, `title`,
+6. Set `meta.id`, `meta.kind`, `lang`, `title`,
    `description`, and a `cover`.
 7. Zip the contents (`zip -qrX ../name.lang.timeline .` inside the folder), then run
    `node tools/check.mjs` and fix every ✗.
-8. For another language, copy the folder, translate the texts (titles, `text`, captions,
-   `description`, era names, `anchor.label`), change `lang` and `meta.id`, and keep
-   everything else.
+8. For a separately authored language version, use a separate file with its own `lang`
+   and `meta.id`; the application preserves its contents when opened and saved.
 
 To make a library: write the files, put them in `library/` with their covers, write
 `index.json` from the files themselves (count `items` and `images`, take `size` from
@@ -514,7 +493,7 @@ Common mistakes, and what the app does with them:
 | An event with `end` | `end` is dropped. Use a period. |
 | `"ext": "jpeg"` | The picture is dropped. Write `jpg`. |
 | A thumb as `.jpg` or `.png` | Not found. Thumbs are `thumbs/<hash>.webp` only. |
-| Texts as `{ "en": …, "ru": … }` | The field is dropped. One language per file. |
+| Texts as `{ "en": …, "fr": … }` | The field is dropped. One language per file. |
 | HTML in `text` | Shown as literal text. Use markdown-lite. |
 | Every event `large` | Cards pile up. Grade the sizes. |
 | `d` without `m`, or 30 February | The date is invalid and the item is skipped. |

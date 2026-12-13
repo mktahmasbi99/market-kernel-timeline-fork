@@ -11,7 +11,7 @@
  */
 
 import { readArchive, readDoc, ReadError, type ReadErrorCode } from '../core/archive';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { serializeDoc, usedImages, type Doc, type Warning } from '../core/model';
 import { blobSource, isJunk, ZipWriter, type Sink, type ZipArchive } from '../core/zip';
 import { ImageStore, type MediaFolder } from './images';
@@ -38,12 +38,12 @@ const encoder = new TextEncoder();
 
 /** Why a file did not open, as the reader is told it; a model's refusal is already in the reader's language. */
 const READ_ERRORS: Record<Exclude<ReadErrorCode, 'model'>, () => string> = {
-  'not-zip': () => t('files', 'This is not a timeline file.'),
-  truncated: () => t('files', 'The file is cut short — it may not have finished copying.'),
-  zip64: () => t('files', 'The file is over 4 GB, which a timeline cannot be.'),
-  'no-json': () => t('files', 'This zip has no timeline.json inside: it is not a timeline.'),
-  'json-damaged': () => t('files', 'timeline.json in this file is damaged.'),
-  'json-invalid': () => t('files', 'timeline.json in this file is not valid JSON.'),
+  'not-zip': () => interpolate('This is not a timeline file.'),
+  truncated: () => interpolate('The file is cut short — it may not have finished copying.'),
+  zip64: () => interpolate('The file is over 4 GB, which a timeline cannot be.'),
+  'no-json': () => interpolate('This zip has no timeline.json inside: it is not a timeline.'),
+  'json-damaged': () => interpolate('timeline.json in this file is damaged.'),
+  'json-invalid': () => interpolate('timeline.json in this file is not valid JSON.'),
 };
 
 /** Reads a .timeline (or a bare timeline.json, an author's convenience). */
@@ -172,6 +172,88 @@ export function fileNameFor(doc: Doc): string {
   return `${base.replace(/[^A-Za-z0-9._-]+/g, '-')}.timeline`;
 }
 
+/** The self-hosted container offers a same-origin endpoint; Pages and file:// do not. */
+export function serverSaveAvailable(): boolean {
+  return typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>('meta[name="timeline-save-api"]')?.content === '1';
+}
+
+export interface ServerSave {
+  name: string;
+  revision: string;
+}
+
+export interface SavedTimeline extends ServerSave {
+  title: string;
+}
+
+export class ServerConflict extends Error {
+  constructor() {
+    super('The timeline title is already used by another saved file.');
+    this.name = 'ServerConflict';
+  }
+}
+
+export class ServerRevisionConflict extends Error {
+  constructor() {
+    super('This file changed since it was last saved.');
+    this.name = 'ServerRevisionConflict';
+  }
+}
+
+export async function checkServerTitle(title: string, except?: string): Promise<boolean> {
+  const response = await fetch('/api/save/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, except }),
+    credentials: 'same-origin',
+  });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return (await response.json()).available === true;
+}
+
+export async function saveToServer(blob: Blob, current?: ServerSave): Promise<ServerSave> {
+  const response = await fetch(current ? `/api/save/${encodeURIComponent(current.name)}` : '/api/save', {
+    method: current ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/zip', ...(current ? { 'If-Match': current.revision } : {}) },
+    body: blob,
+    credentials: 'same-origin',
+  });
+  if (response.status === 409) {
+    const error = await response.json();
+    if (error.code === 'title-conflict') throw new ServerConflict();
+    throw new ServerRevisionConflict();
+  }
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function openFromServer(name: string): Promise<{ file: File; saved: ServerSave }> {
+  const response = await fetch(`/api/timelines/${encodeURIComponent(name)}`, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  const saved = { name, revision: response.headers.get('ETag') ?? '' };
+  if (!saved.revision) throw new Error('The server did not return a file revision.');
+  return { file: new File([await response.blob()], name, { type: 'application/zip' }), saved };
+}
+
+export async function listServerTimelines(): Promise<SavedTimeline[]> {
+  const response = await fetch('/api/timelines', { credentials: 'same-origin' });
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}
+
+export async function deleteServerTimeline(saved: ServerSave): Promise<void> {
+  const response = await fetch(`/api/timelines/${encodeURIComponent(saved.name)}`, {
+    method: 'DELETE',
+    headers: { 'If-Match': saved.revision },
+    credentials: 'same-origin',
+  });
+  if (response.status === 409) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error || new ServerRevisionConflict().message);
+  }
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+}
+
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -197,7 +279,7 @@ async function shareFile(blob: Blob, name: string): Promise<boolean> {
 
 /** "640 KB", "12.5 MB". */
 export function sizeText(bytes: number): string {
-  return bytes < 1 << 20 ? t('files', '{n} KB', { n: Math.max(1, Math.round(bytes / 1024)) }) : t('files', '{n} MB', { n: (bytes / 1024 / 1024).toFixed(1) });
+  return bytes < 1 << 20 ? interpolate('{n} KB', { n: Math.max(1, Math.round(bytes / 1024)) }) : interpolate('{n} MB', { n: (bytes / 1024 / 1024).toFixed(1) });
 }
 
 export const canSaveInPlace = (): boolean => typeof window !== 'undefined' && 'showSaveFilePicker' in window;

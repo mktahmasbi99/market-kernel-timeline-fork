@@ -5,7 +5,7 @@
  */
 
 import { formatRange, formatWhen } from '../core/dates';
-import { tn } from '../core/i18n';
+import { pluralize } from '../core/text';
 import { search, type Hit } from '../core/search';
 import { byId, h } from './dom';
 
@@ -75,7 +75,7 @@ export class SearchBar {
     const query = this.input.value.trim();
     this.hits = query ? search(this.handlers.items(), query) : [];
     this.index = -1;
-    this.count.textContent = query ? tn('search', '{count} found', '{count} found', this.hits.length) : '';
+    this.count.textContent = query ? pluralize('{count} found', '{count} found', this.hits.length) : '';
     this.handlers.highlight(query ? new Set(this.hits.map((hit) => hit.item.id)) : null);
     this.list.replaceChildren(
       ...this.hits.slice(0, 50).map((hit, i) =>

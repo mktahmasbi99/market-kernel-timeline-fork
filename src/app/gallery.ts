@@ -10,7 +10,7 @@
  * panel moves on; large images come from the cache's "last few looked at".
  */
 
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import type { Doc, ImageInfo } from '../core/model';
 import { h, icon } from './dom';
 import type { ImageStore } from './images';
@@ -66,7 +66,7 @@ function thumbs(pictures: string[], store: ImageStore | null, className: string,
         img.src = url;
       }
     });
-    return h('button', { class: className, type: 'button', 'aria-label': t('gallery', 'Picture {n} of {count}', { n: i + 1, count: pictures.length }), onclick: () => onPick(i) }, img);
+    return h('button', { class: className, type: 'button', 'aria-label': interpolate('Picture {n} of {count}', { n: i + 1, count: pictures.length }), onclick: () => onPick(i) }, img);
   });
   return {
     buttons,
@@ -91,12 +91,12 @@ export function detailsGallery(doc: Doc, pictures: string[], store: ImageStore |
   const img = h('img', { class: 'details-image', alt: '', draggable: 'false' });
   const counter = h('span', { class: 'gallery-counter', hidden: !many });
   const caption = h('div', { class: 'details-caption-box' });
-  const prev = h('button', { class: 'gallery-arrow gallery-arrow--prev', type: 'button', 'aria-label': t('gallery', 'Previous picture'), hidden: !many }, chevron('left'));
-  const next = h('button', { class: 'gallery-arrow gallery-arrow--next', type: 'button', 'aria-label': t('gallery', 'Next picture'), hidden: !many }, chevron('right'));
-  const zoom = h('button', { class: 'gallery-zoom', type: 'button', title: t('gallery', 'Full screen'), 'aria-label': t('gallery', 'Full screen') }, icon('M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'));
+  const prev = h('button', { class: 'gallery-arrow gallery-arrow--prev', type: 'button', 'aria-label': interpolate('Previous picture'), hidden: !many }, chevron('left'));
+  const next = h('button', { class: 'gallery-arrow gallery-arrow--next', type: 'button', 'aria-label': interpolate('Next picture'), hidden: !many }, chevron('right'));
+  const zoom = h('button', { class: 'gallery-zoom', type: 'button', title: interpolate('Full screen'), 'aria-label': interpolate('Full screen') }, icon('M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'));
   const frame = h('div', { class: 'details-frame' }, img, prev, next, counter, zoom);
   const row = many ? thumbs(pictures, store, 'gallery-thumb', (i) => show(i)) : null;
-  const strip = row ? h('div', { class: 'gallery-strip', role: 'group', 'aria-label': t('gallery', 'Pictures') }, ...row.buttons) : null;
+  const strip = row ? h('div', { class: 'gallery-strip', role: 'group', 'aria-label': interpolate('Pictures') }, ...row.buttons) : null;
   let disposed = false;
 
   function show(i: number): void {
@@ -147,14 +147,14 @@ function openLightbox(doc: Doc, pictures: string[], index: number, store: ImageS
   const img = h('img', { class: 'lightbox-image', alt: '', draggable: 'false' });
   const counter = h('span', { class: 'lightbox-counter', hidden: !many });
   const caption = h('div', { class: 'lightbox-caption' });
-  const close = h('button', { class: 'lightbox-close', type: 'button', 'aria-label': t('gallery', 'Close'), title: t('gallery', 'Close (Esc)') }, icon('M6 6l12 12', 'M18 6L6 18'));
-  const prev = h('button', { class: 'lightbox-arrow lightbox-arrow--prev', type: 'button', 'aria-label': t('gallery', 'Previous picture'), hidden: !many }, chevron('left'));
-  const next = h('button', { class: 'lightbox-arrow lightbox-arrow--next', type: 'button', 'aria-label': t('gallery', 'Next picture'), hidden: !many }, chevron('right'));
+  const close = h('button', { class: 'lightbox-close', type: 'button', 'aria-label': interpolate('Close'), title: interpolate('Close (Esc)') }, icon('M6 6l12 12', 'M18 6L6 18'));
+  const prev = h('button', { class: 'lightbox-arrow lightbox-arrow--prev', type: 'button', 'aria-label': interpolate('Previous picture'), hidden: !many }, chevron('left'));
+  const next = h('button', { class: 'lightbox-arrow lightbox-arrow--next', type: 'button', 'aria-label': interpolate('Next picture'), hidden: !many }, chevron('right'));
   const row = many ? thumbs(pictures, store, 'lightbox-thumb', (i) => show(i)) : null;
   const stage = h('div', { class: 'lightbox-stage' }, img);
   const el = h(
     'dialog',
-    { class: 'lightbox', 'aria-label': t('gallery', 'Pictures') },
+    { class: 'lightbox', 'aria-label': interpolate('Pictures') },
     stage,
     prev,
     next,

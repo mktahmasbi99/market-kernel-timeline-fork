@@ -9,7 +9,7 @@
 import { itemChange, imageChange, fieldChange, type Change } from '../core/commands';
 import { formatRange, isNow, snapTo, startOf, type End, type When } from '../core/dates';
 import { shortId } from '../core/hash';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { DEFAULT_COLOR, picturesOf, type CardShape, type CardSize, type Credit, type ImageInfo, type Item, type ItemKind } from '../core/model';
 import { h, icon, shape, trackPointer } from './dom';
 import { colorField, dateField, field, group, hint, textFields } from './forms';
@@ -57,15 +57,15 @@ export const SIZE_OPTIONS: [CardSize, number][] = [
 ];
 
 export const sizeLabel = (size: CardSize): string =>
-  size === 'small' ? t('editor', 'Small') : size === 'large' ? t('editor', 'Large') : size === 'huge' ? t('editor', 'Huge') : t('editor', 'Normal');
+  size === 'small' ? interpolate('Small') : size === 'large' ? interpolate('Large') : size === 'huge' ? interpolate('Huge') : interpolate('Normal');
 
 const sizeIcon = (px: number): SVGSVGElement => icon(shape('rect', { x: (24 - px) / 2, y: 24 - 2 - px * 0.8, width: px, height: px * 0.8, rx: 1.5 }));
 
 /** The window's title: each kind has its own window, and one kind never turns into another. */
 const TITLES: Record<ItemKind, [made: () => string, edited: () => string]> = {
-  event: [() => t('editor', 'New event'), () => t('editor', 'Edit the event')],
-  period: [() => t('editor', 'New period'), () => t('editor', 'Edit the period')],
-  era: [() => t('editor', 'New era'), () => t('editor', 'Edit the era')],
+  event: [() => interpolate('New event'), () => interpolate('Edit the event')],
+  period: [() => interpolate('New period'), () => interpolate('Edit the period')],
+  era: [() => interpolate('New era'), () => interpolate('Edit the era')],
 };
 
 /** Fills for an event's card offered first: pale tints that the ink reads on, and two deep ones the light ink reads on. */
@@ -73,10 +73,10 @@ const BACKGROUNDS = ['#f6e7c8', '#f4dccf', '#e3ebd6', '#dbe5ef', '#efdce0', '#e3
 
 /** What each size does on the strip — the larger the card, the more the event matters; the editor says so. */
 const SIZE_MEANS: Record<CardSize, () => string> = {
-  small: () => t('editor', 'Small: a footnote — a card only close up, and hidden altogether when “Show small events” is off in Settings.'),
-  normal: () => t('editor', 'Normal: a card once you zoom in a little; further out, a dot on the axis.'),
-  large: () => t('editor', 'Large: a turning point — a card even when the whole timeline is on the screen, with the large picture.'),
-  huge: () => t('editor', 'Huge: a turning point, the largest card, its gallery beside its picture.'),
+  small: () => interpolate('Small: a footnote — a card only close up, and hidden altogether when “Show small events” is off in Settings.'),
+  normal: () => interpolate('Normal: a card once you zoom in a little; further out, a dot on the axis.'),
+  large: () => interpolate('Large: a turning point — a card even when the whole timeline is on the screen, with the large picture.'),
+  huge: () => interpolate('Huge: a turning point, the largest card, its gallery beside its picture.'),
 };
 
 /** The shape picker's options, each drawn as itself. */
@@ -94,44 +94,44 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
   const kind: ItemKind = base.kind;
   const isEra = kind === 'era';
   const texts = textFields(doc.lang, [
-    { key: 'title', label: t('editor', 'Title'), value: base.title },
-    { key: 'text', label: t('editor', 'Text'), multiline: true, value: base.text },
+    { key: 'title', label: interpolate('Title'), value: base.title },
+    { key: 'text', label: interpolate('Text'), multiline: true, value: base.text },
   ]);
-  const start = dateField(t('editor', 'Start'), base.start);
+  const start = dateField(interpolate('Start'), base.start);
   // A new item's end, should it become a period: a sixth of the screen after its start.
   const screen = app.strip.view.width / app.strip.view.pxPerDay;
   const endGuess = base.end && !isNow(base.end) ? base.end : existing ? base.start : snapTo(startOf(base.start) + screen / 6, base.start);
-  const end = dateField(t('editor', 'End'), endGuess, true, !!base.end && isNow(base.end));
+  const end = dateField(interpolate('End'), endGuess, true, !!base.end && isNow(base.end));
 
   const color = colorField({
-    label: kind === 'event' ? t('editor', 'Colour: the dot and the mark on the card') : t('editor', 'Colour'),
+    label: kind === 'event' ? interpolate('Colour: the dot and the mark on the card') : interpolate('Colour'),
     initial: base.color,
-    none: { label: t('editor', 'No colour of its own'), color: doc.style?.color ?? DEFAULT_COLOR },
+    none: { label: interpolate('No colour of its own'), color: doc.style?.color ?? DEFAULT_COLOR },
   });
   // An event's card: its fill and its shape.
   const background = colorField({
-    label: t('editor', 'Card background'),
+    label: interpolate('Card background'),
     initial: base.background,
-    none: { label: t('editor', 'Paper, as every card'), color: '#fffaf0' },
+    none: { label: interpolate('Paper, as every card'), color: '#fffaf0' },
     palette: BACKGROUNDS,
   });
   const shapeRow = h(
     'div',
-    { class: 'segmented segmented--sizes', role: 'radiogroup', 'aria-label': t('editor', 'Shape') },
+    { class: 'segmented segmented--sizes', role: 'radiogroup', 'aria-label': interpolate('Shape') },
     ...([
-      ['card', t('editor', 'Rectangle')],
-      ['round', t('editor', 'Round')],
+      ['card', interpolate('Rectangle')],
+      ['round', interpolate('Round')],
     ] as [CardShape, string][]).map(([shape, label]) =>
       h('label', { class: 'segment' }, h('input', { type: 'radio', name: 'shape', value: shape, checked: (base.shape ?? 'card') === shape }), h('span', {}, shapeIcon(shape), label)),
     ),
   );
-  const shapeField = group(t('editor', 'Shape'), shapeRow, hint(t('editor', 'Round: a medallion with its picture and the title under it, or a disc that holds the title.')));
+  const shapeField = group(interpolate('Shape'), shapeRow, hint(interpolate('Round: a medallion with its picture and the title under it, or a disc that holds the title.')));
 
 
   // The card's size on the strip: each option a little card of its size.
   const sizeRow = h(
     'div',
-    { class: 'segmented segmented--sizes', role: 'radiogroup', 'aria-label': t('editor', 'Size on the strip') },
+    { class: 'segmented segmented--sizes', role: 'radiogroup', 'aria-label': interpolate('Size on the strip') },
     ...SIZE_OPTIONS.map(([size, px]) =>
       h(
         'label',
@@ -147,7 +147,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
   const explainSize = () => (sizeHint.textContent = SIZE_MEANS[(sizeRow.querySelector<HTMLInputElement>('input:checked')?.value ?? 'normal') as CardSize]());
   sizeRow.addEventListener('change', explainSize);
   explainSize();
-  const sizeField = group(t('editor', 'Size — the larger, the more it matters'), sizeRow, sizeHint);
+  const sizeField = group(interpolate('Size — the larger, the more it matters'), sizeRow, sizeHint);
 
   // A card moved by hand (its row, and how far from its dot) or a bar's row: kept, or given back to the layout.
   const keepLane = h('input', { type: 'checkbox', checked: true });
@@ -160,8 +160,8 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
       'span',
       {},
       base.kind === 'event'
-        ? t('editor', 'Keep the card where it was dragged to; its date stays as set above')
-        : t('editor', 'Keep it in the row it was dragged to (row {n})', { n: (base.lane ?? 0) + 1 }),
+        ? interpolate('Keep the card where it was dragged to; its date stays as set above')
+        : interpolate('Keep it in the row it was dragged to (row {n})', { n: (base.lane ?? 0) + 1 }),
     ),
   );
 
@@ -183,25 +183,25 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     return (await session.store.thumb(p.hash)) ?? '';
   };
 
-  const tiles = h('div', { class: 'gallery-tiles', role: 'listbox', 'aria-label': t('editor', 'Pictures') });
+  const tiles = h('div', { class: 'gallery-tiles', role: 'listbox', 'aria-label': interpolate('Pictures') });
   const preview = h('img', { class: 'editor-image', alt: '' });
-  const captions = textFields(doc.lang, [{ key: 'caption', label: t('editor', 'Caption'), value: undefined }]);
-  const creditAuthor = h('input', { class: 'field-input', type: 'text', placeholder: t('editor', 'Author') });
-  const creditLicense = h('input', { class: 'field-input', type: 'text', placeholder: t('editor', 'Licence') });
+  const captions = textFields(doc.lang, [{ key: 'caption', label: interpolate('Caption'), value: undefined }]);
+  const creditAuthor = h('input', { class: 'field-input', type: 'text', placeholder: interpolate('Author') });
+  const creditLicense = h('input', { class: 'field-input', type: 'text', placeholder: interpolate('Licence') });
   const creditUrl = h('input', { class: 'field-input', type: 'url', placeholder: 'https://…' });
-  const earlier = h('button', { class: 'text-button', type: 'button' }, t('editor', '← Earlier'));
-  const later = h('button', { class: 'text-button', type: 'button' }, t('editor', 'Later →'));
-  const onCard = h('button', { class: 'text-button', type: 'button' }, t('editor', 'Put on the card'));
-  const removeImage = h('button', { class: 'text-button text-button--danger', type: 'button' }, t('editor', 'Remove'));
+  const earlier = h('button', { class: 'text-button', type: 'button' }, interpolate('← Earlier'));
+  const later = h('button', { class: 'text-button', type: 'button' }, interpolate('Later →'));
+  const onCard = h('button', { class: 'text-button', type: 'button' }, interpolate('Put on the card'));
+  const removeImage = h('button', { class: 'text-button text-button--danger', type: 'button' }, interpolate('Remove'));
   const pictureMeta = h(
     'div',
     { class: 'editor-image-meta' },
     captions.el,
-    h('details', { class: 'credit' }, h('summary', {}, t('editor', 'Credit')), h('div', { class: 'credit-fields' }, creditAuthor, creditLicense, creditUrl)),
+    h('details', { class: 'credit' }, h('summary', {}, interpolate('Credit')), h('div', { class: 'credit-fields' }, creditAuthor, creditLicense, creditUrl)),
     h('div', { class: 'picture-actions' }, earlier, later, onCard, removeImage),
   );
   const selected = h('div', { class: 'editor-image-box' }, preview, pictureMeta);
-  const imageEmpty = h('div', { class: 'gallery-empty' }, galleryIcon(), h('span', {}, t('editor', 'Drop or paste pictures here — the first one is on the card, the others make a gallery')));
+  const imageEmpty = h('div', { class: 'gallery-empty' }, galleryIcon(), h('span', {}, interpolate('Drop or paste pictures here — the first one is on the card, the others make a gallery')));
 
   /** The caption and credit fields go into the picture they belong to before another one is shown. */
   const keepFields = () => {
@@ -256,11 +256,11 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
           type: 'button',
           role: 'option',
           'aria-selected': String(i === current),
-          'aria-label': p.info.caption || t('editor', 'Picture {n}', { n: i + 1 }),
+          'aria-label': p.info.caption || interpolate('Picture {n}', { n: i + 1 }),
           'data-index': String(i),
         },
         img,
-        i === 0 ? h('span', { class: 'gallery-tile-badge' }, t('editor', 'Card')) : null,
+        i === 0 ? h('span', { class: 'gallery-tile-badge' }, interpolate('Card')) : null,
       );
       tile.addEventListener('click', () => choose(i));
       tile.addEventListener('keydown', (event) => {
@@ -275,7 +275,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
       dragToReorder(tile, i);
       return tile;
     });
-    nodes.push(h('button', { class: 'gallery-tile gallery-tile--add', type: 'button', title: t('editor', 'Add pictures'), 'aria-label': t('editor', 'Add pictures'), onclick: () => fileInput.click() }, '+'));
+    nodes.push(h('button', { class: 'gallery-tile gallery-tile--add', type: 'button', title: interpolate('Add pictures'), 'aria-label': interpolate('Add pictures'), onclick: () => fileInput.click() }, '+'));
     tiles.replaceChildren(...nodes);
     earlier.disabled = current === 0;
     later.disabled = current >= pictures.length - 1;
@@ -331,7 +331,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
           start.set(encoded.taken);
         }
       } catch (error) {
-        toast(t('editor', 'This picture could not be read: {error}', { error: (error as Error).message }), { kind: 'error' });
+        toast(interpolate('This picture could not be read: {error}', { error: (error as Error).message }), { kind: 'error' });
       }
     }
     await showPictures();
@@ -360,7 +360,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     h(
       'div',
       { class: 'editor-image-buttons' },
-      h('button', { class: 'text-button', type: 'button', onclick: () => fileInput.click() }, t('editor', 'Choose files…')),
+      h('button', { class: 'text-button', type: 'button', onclick: () => fileInput.click() }, interpolate('Choose files…')),
       h(
         'button',
         {
@@ -378,7 +378,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
             await showPictures();
           },
         },
-        t('editor', 'From a library file…'),
+        interpolate('From a library file…'),
       ),
       fileInput,
     ),
@@ -393,7 +393,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
   const endBox = h('div', { class: 'editor-end' }, end.el);
   // A period is a bar: it has no pictures. (A file that gave one some keeps them; they are not edited here.)
   const hasPictures = kind !== 'period';
-  const pictureField = group(t('editor', 'Pictures'), imageBox);
+  const pictureField = group(interpolate('Pictures'), imageBox);
   // A card's row and a bar's row are different things; an era has neither.
   laneField.hidden = !moved || isEra;
   const isEvent = kind === 'event';
@@ -404,7 +404,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     { class: `editor editor--${kind}` },
     texts.el,
     isEra
-      ? h('p', { class: 'field-hint' }, `${formatRange(base.start, base.end)} · ${t('editor', 'An era’s dates are set in the list of eras, where they meet the eras beside it.')}`)
+      ? h('p', { class: 'field-hint' }, `${formatRange(base.start, base.end)} · ${interpolate('An era’s dates are set in the list of eras, where they meet the eras beside it.')}`)
       : h('div', { class: 'editor-dates' }, start.el, kind === 'period' ? endBox : null),
     isEvent ? sizeField : null,
     color.el,
@@ -412,9 +412,9 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     hasPictures ? pictureField : null,
     isEvent ? shapeField : null,
     laneField,
-    field(t('editor', 'References'), refs),
-    field(t('editor', 'Links, one per line'), links),
-    field(t('editor', 'Tags, separated by commas'), tags),
+    field(interpolate('References'), refs),
+    field(interpolate('Links, one per line'), links),
+    field(interpolate('Tags, separated by commas'), tags),
     error,
   );
 
@@ -456,9 +456,9 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
       return false;
     };
     const title = texts.read('title');
-    if (!title) return fail(t('editor', 'Give it a title.'));
+    if (!title) return fail(interpolate('Give it a title.'));
     const s = isEra ? base.start : start.read();
-    if (!s) return fail(t('editor', 'The start date is not a date.'));
+    if (!s) return fail(interpolate('The start date is not a date.'));
     const item: Item = { ...base, id: base.id || newId(kind), kind, start: s, title };
     if (isEvent) {
       const fill = background.value();
@@ -471,8 +471,8 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     else delete item.end;
     if (kind !== 'event' && !isEra) {
       let e: End | null = end.now() ? { now: true } : end.read();
-      if (!e) return fail(t('editor', 'The end date is not a date.'));
-      if (!isNow(e) && startOf(e) < startOf(s)) return fail(t('editor', 'The end comes before the start.'));
+      if (!e) return fail(interpolate('The end date is not a date.'));
+      if (!isNow(e) && startOf(e) < startOf(s)) return fail(interpolate('The end comes before the start.'));
       item.end = e;
     }
     const text = texts.read('text');
@@ -482,7 +482,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     if (r) item.refs = r;
     else delete item.refs;
     const linkList = links.value.split(/\s+/).filter(Boolean);
-    if (linkList.some((url) => !/^(https?:\/\/|mailto:)\S+$/i.test(url))) return fail(t('editor', 'Links must start with https:// or http://'));
+    if (linkList.some((url) => !/^(https?:\/\/|mailto:)\S+$/i.test(url))) return fail(interpolate('Links must start with https:// or http://'));
     if (linkList.length) item.links = linkList;
     else delete item.links;
     const tagList = tags.value.split(',').map((tag) => tag.trim()).filter(Boolean);
@@ -506,8 +506,8 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
   };
 
   const buttons: { label: string; value: string; primary?: boolean; danger?: boolean }[] = [];
-  if (existing) buttons.push({ label: t('editor', 'Delete'), value: 'delete', danger: true });
-  buttons.push({ label: t('ui', 'Cancel'), value: 'cancel' }, { label: t('editor', 'Save'), value: 'save', primary: true });
+  if (existing) buttons.push({ label: interpolate('Delete'), value: 'delete', danger: true });
+  buttons.push({ label: interpolate('Cancel'), value: 'cancel' }, { label: interpolate('Save'), value: 'save', primary: true });
   const answer = await dialog({ title: TITLES[kind][existing ? 1 : 0](), body, buttons, className: 'dialog--editor', check });
   for (const hash of held) session.store.release(hash);
   for (const url of made.values()) URL.revokeObjectURL(url);
@@ -530,7 +530,7 @@ export async function openEditor(existing: Item | null, defaults: Partial<Item> 
     else delete item.gallery;
   }
   if (!existing || JSON.stringify(existing) !== JSON.stringify(item)) changes.push(itemChange(doc, item.id, item));
-  run(existing ? t('editor', 'Edit {title}', { title: item.title }) : t('editor', 'Add {title}', { title: item.title }), changes);
+  run(existing ? interpolate('Edit {title}', { title: item.title }) : interpolate('Add {title}', { title: item.title }), changes);
   const added = doc.items.find((i) => i.id === item.id);
   if (added) {
     app.strip.reveal(added);
@@ -545,16 +545,16 @@ export function deleteItem(id: string): void {
   const changes: Change[] = [itemChange(session.doc, id, undefined)];
   // An anchor on the item goes with it.
   if (session.doc.anchor?.item === id) changes.push(fieldChange(session.doc, 'anchor', undefined));
-  const command = { label: t('editor', 'Delete {title}', { title: item.title }), changes };
+  const command = { label: interpolate('Delete {title}', { title: item.title }), changes };
   session.history.run(command);
   select(null);
   // The toast's Undo takes back this delete only — not whatever was done after it.
-  toast(t('editor', 'Deleted “{title}”', { title: item.title }), {
+  toast(interpolate('Deleted “{title}”', { title: item.title }), {
     action: {
-      label: t('editor', 'Undo'),
+      label: interpolate('Undo'),
       run: () => {
         if (session.history.top === command) session.history.undo();
-        else toast(t('editor', 'Other changes came after it: use Undo (⌘/Ctrl Z) step by step.'));
+        else toast(interpolate('Other changes came after it: use Undo (⌘/Ctrl Z) step by step.'));
       },
     },
   });

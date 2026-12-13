@@ -19,7 +19,7 @@
  */
 
 import { readDoc } from '../core/archive';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { serializeDoc } from '../core/model';
 import { ZipWriter } from '../core/zip';
 import { h } from './dom';
@@ -82,20 +82,20 @@ async function askWhere(): Promise<Where | null> {
   const body = h(
     'div',
     { class: 'export-choices' },
-    h('p', { class: 'dialog-text' }, t('export', 'A page to read the timeline in any browser, from a disk or a website. It cannot be edited.')),
+    h('p', { class: 'dialog-text' }, interpolate('A page to read the timeline in any browser, from a disk or a website. It cannot be edited.')),
     h(
       'div',
-      { class: 'export-options', role: 'radiogroup', 'aria-label': t('export', 'Pictures') },
-      option('inside', t('export', 'Inside the page'), t('export', 'One .html file, easy to send. It is larger: the pictures are written into it.'), true),
-      option('folder', t('export', 'In a folder beside it'), t('export', 'A .zip: the page and a folder with the pictures. Unpack it and open index.html.'), false),
+      { class: 'export-options', role: 'radiogroup', 'aria-label': interpolate('Pictures') },
+      option('inside', interpolate('Inside the page'), interpolate('One .html file, easy to send. It is larger: the pictures are written into it.'), true),
+      option('folder', interpolate('In a folder beside it'), interpolate('A .zip: the page and a folder with the pictures. Unpack it and open index.html.'), false),
     ),
   );
   const answer = await dialog({
-    title: t('export', 'Export as a web page'),
+    title: interpolate('Export as a web page'),
     body,
     buttons: [
-      { label: t('ui', 'Cancel'), value: 'cancel' },
-      { label: t('export', 'Export'), value: 'export', primary: true },
+      { label: interpolate('Cancel'), value: 'cancel' },
+      { label: interpolate('Export'), value: 'export', primary: true },
     ],
   });
   if (answer !== 'export') return null;
@@ -111,20 +111,20 @@ export async function exportPage(): Promise<void> {
   if (!where) return;
   const base = session.name.replace(/\.(timeline|zip|json)$/i, '') || 'timeline';
   const name = where === 'inside' ? `${base}.html` : `${base}.zip`;
-  const type: PickerType = where === 'inside' ? { description: t('export', 'Web page'), accept: { 'text/html': ['.html'] } } : { description: t('export', 'Zip archive'), accept: { 'application/zip': ['.zip'] } };
+  const type: PickerType = where === 'inside' ? { description: interpolate('Web page'), accept: { 'text/html': ['.html'] } } : { description: interpolate('Zip archive'), accept: { 'application/zip': ['.zip'] } };
   // Asked before anything is made: the browser lets a page open the dialog only just after a click,
   // and the pictures of a large timeline take a while to gather.
   const target = await pickSaveFile(name, [type]);
   if (target === false) return;
   app.busy = true;
-  const working = toast(t('export', 'Exporting {name}…', { name }), { duration: 0 });
+  const working = toast(interpolate('Exporting {name}…', { name }), { duration: 0 });
   try {
     const blob = where === 'inside' ? await insidePage(session, base) : await folderZip(session, base);
     if (target) await writeBlob(target, blob);
     else await deliver(blob, name);
-    toast(t('export', 'Exported {name}, {size}', { name: target ? target.name : name, size: sizeText(blob.size) }));
+    toast(interpolate('Exported {name}, {size}', { name: target ? target.name : name, size: sizeText(blob.size) }));
   } catch (error) {
-    toast(t('export', 'Could not export: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+    toast(interpolate('Could not export: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
   } finally {
     working();
     app.busy = false;

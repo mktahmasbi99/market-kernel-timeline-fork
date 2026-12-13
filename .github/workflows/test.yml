@@ -1,17 +1,16 @@
 name: test
 
 on:
-  # Pages and container workflows call this suite before they publish.
+  # The container workflow calls this suite before publishing.
   push:
     branches-ignore:
-      - main
       - dev
       - master
   pull_request:
   workflow_call:
 
 # A newer push to the same branch makes the run for the older one moot.
-# Called from pages.yml, github.workflow is the caller's: the two never share a group.
+# Called from container.yml, github.workflow is the caller's: the two never share a group.
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -28,12 +27,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
 
       - run: npm ci
+      - run: npm ci --prefix mcp
       - run: npm run typecheck
       - run: npm test
       # build.mjs fails on anything the page would fetch from elsewhere (assertSelfContained).
       - run: npm run build
+      - run: npm --prefix mcp run build
+      - run: npm --prefix mcp test
 
       # ubuntu-latest ships Chrome at /usr/bin/google-chrome, where tools/chrome.mjs looks.
       # The page and the PWA (build/pages/: the worker, the manifest, offline, updates).

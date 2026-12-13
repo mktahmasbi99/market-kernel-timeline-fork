@@ -1,7 +1,7 @@
 /** Day numbers, calendars, display and the source date strings (Task §11). */
 import { checker, load } from '../tools/load.mjs';
 
-const { dayOf, dateOf, isLeap, daysInMonth, startOf, endOf, midOf, formatWhen, formatYear, formatRange, formatDuration, parseWhen, whenText, snapTo, shiftWhen, weekday, isValidWhen, setLanguage } = await load('core/dates', 'core/i18n');
+const { dayOf, dateOf, isLeap, daysInMonth, startOf, endOf, midOf, formatWhen, formatYear, formatRange, formatDuration, parseWhen, whenText, snapTo, shiftWhen, weekday, isValidWhen } = await load('core/dates', 'core/text');
 const { check, done } = checker();
 const NB = ' ';
 const nb = (s) => s.replaceAll(' ', NB);
@@ -57,7 +57,6 @@ check('a day without a month is not', isValidWhen({ y: 2000, d: 3 }), false);
 check('a fractional year is not', isValidWhen({ y: 1.5 }), false);
 
 // Display, pinned.
-setLanguage('en');
 const en = [
   [{ y: -4003 }, '4004 BC'],
   [{ y: 30 }, 'AD 30'],
@@ -72,23 +71,10 @@ const en = [
   [{ y: -585, m: 7 }, 'Jul 586 BC'],
 ];
 for (const [w, text] of en) check(`en ${JSON.stringify(w)}`, formatWhen(w, 'en'), nb(text));
-const ru = [
-  [{ y: -4003 }, '4004 до н. э.'],
-  [{ y: 30 }, '30 г. н. э.'],
-  [{ y: 1517 }, '1517'],
-  [{ y: -1445, approx: true }, 'ок. 1446 до н. э.'],
-  [{ y: 30, m: 4, d: 14 }, '14 апр. 30 г. н. э.'],
-  [{ y: 1517, m: 10, d: 31 }, '31 окт. 1517'],
-  [{ y: 1945, m: 5, d: 9 }, '9 мая 1945'],
-  [{ y: 1945, m: 5 }, 'май 1945'],
-];
-for (const [w, text] of ru) check(`ru ${JSON.stringify(w)}`, formatWhen(w, 'ru'), nb(text));
 check('en range BC', formatRange({ y: -1009 }, { y: -969 }, 'en'), nb('1010–970 BC'));
-check('ru range BC', formatRange({ y: -1009 }, { y: -969 }, 'ru'), nb('1010–970 до н. э.'));
 check('en range modern', formatRange({ y: 1914 }, { y: 1918 }, 'en'), '1914–1918');
 check('en range across the era', formatRange({ y: -4 }, { y: 30 }, 'en'), `5${NB}BC – AD${NB}30`);
 check('en range early AD', formatRange({ y: 30 }, { y: 33 }, 'en'), nb('AD 30–33'));
-check('ru range early AD', formatRange({ y: 30 }, { y: 33 }, 'ru'), nb('30–33 гг. н. э.'));
 check('en open range', formatRange({ y: 1517 }, { now: true }, 'en'), '1517 – present');
 check('en approx range', formatRange({ y: -1009, approx: true }, { y: -969, approx: true }, 'en'), nb('c. 1010–970 BC'));
 check('en a one-year range', formatRange({ y: 1914 }, { y: 1914 }, 'en'), '1914');
@@ -108,20 +94,17 @@ const parse = [
   ['1517', { y: 1517 }],
   ['2518 BC ± 100', { y: -2517, spread: 100 }],
   ['c. 2166 BC ±50', { y: -2165, approx: true, spread: 50 }],
-  ['4004 до н. э.', { y: -4003 }],
-  ['ок. 30 г. н. э.', { y: 30, approx: true }],
   ['1 BC', { y: 0 }],
   ['-0029-04-14', { y: -29, m: 4, d: 14 }],
 ];
 for (const [text, w] of parse) check(`parse "${text}"`, parseWhen(text), w);
 for (const bad of ['', 'yesterday', '2000-02-30', '2000-13', 'BC 30']) check(`parse "${bad}" fails`, parseWhen(bad), null);
 
-// Dates as text to edit (the eras' list): written by whenText, read back by parseWhen, in either language.
+// Dates as text to edit round-trip in English.
 {
   const dates = [{ y: -4173, approx: true, spread: 250 }, { y: 30, m: 4 }, { y: 30, m: 5, d: 14 }, { y: 1517, m: 10, d: 31 }, { y: -585 }, { y: 101 }, { y: -4, m: 12, d: 25, approx: true }, { y: 2001, m: 9 }];
-  for (const lang of ['en', 'ru']) check(`dates as text round-trip in ${lang}`, dates.map((w) => parseWhen(whenText(w, lang))), dates);
-  check('month names, short and long, in either language', [parseWhen('Oct 1517'), parseWhen('31 October 1517'), parseWhen('31 октября 1517'), parseWhen('май 2001')], [{ y: 1517, m: 10 }, { y: 1517, m: 10, d: 31 }, { y: 1517, m: 10, d: 31 }, { y: 2001, m: 5 }]);
-  check('not a month, not a date', [parseWhen('AD 30'), parseWhen('Foo 1517'), parseWhen('31 Feb 2001')], [{ y: 30 }, null, null]);
+  check(`dates as text round-trip`, dates.map((w) => parseWhen(whenText(w))), dates);
+  check(`English month names`, [parseWhen('Oct 1517'), parseWhen('31 October 1517')], [{ y: 1517, m: 10 }, { y: 1517, m: 10, d: 31 }]);
 }
 
 done('dates');

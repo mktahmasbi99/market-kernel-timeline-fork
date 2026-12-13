@@ -8,7 +8,7 @@
  * or key starts it.
  */
 
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import type { Music } from '../core/model';
 import { byId } from './dom';
 import { app, on } from './state';
@@ -70,7 +70,7 @@ export async function syncMusic(): Promise<void> {
   const button = byId('music-toggle');
   button.hidden = !music;
   button.setAttribute('aria-pressed', String(app.settings.music));
-  button.title = music?.title ? t('toolbar', 'Background music: {title}', { title: music.title }) : t('toolbar', 'Background music');
+  button.title = music?.title ? interpolate('Background music: {title}', { title: music.title }) : interpolate('Background music');
   if (!session || !music || !app.settings.music) {
     stop();
     button.dataset.state = music ? 'off' : '';

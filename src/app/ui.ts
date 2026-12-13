@@ -4,7 +4,7 @@
  * Esc; on a phone they become bottom sheets (CSS).
  */
 
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { byId, h } from './dom';
 
 export interface ToastOptions {
@@ -36,7 +36,7 @@ export function toast(message: string, options: ToastOptions = {}): () => void {
           text: options.action.label,
         })
       : null,
-    h('button', { class: 'toast-close', type: 'button', 'aria-label': t('ui', 'Dismiss'), onclick: close, text: '×' }),
+    h('button', { class: 'toast-close', type: 'button', 'aria-label': interpolate('Dismiss'), onclick: close, text: '×' }),
   );
   box.append(el);
   while (box.children.length > 4) box.firstElementChild?.remove();
@@ -203,6 +203,6 @@ export function dialog<T extends string>(options: {
 }
 
 /** Yes/no: true when the primary button was pressed. */
-export async function confirmDialog(title: string, text: string, yes: string, no = t('ui', 'Cancel'), danger = false): Promise<boolean> {
+export async function confirmDialog(title: string, text: string, yes: string, no = interpolate('Cancel'), danger = false): Promise<boolean> {
   return (await dialog({ title, body: text, buttons: [{ label: no, value: 'no' }, { label: yes, value: 'yes', primary: !danger, danger }] })) === 'yes';
 }
