@@ -6,11 +6,10 @@
  * holds no data at all: every chronology is a .timeline file of its own, opened
  * by the user.
  *
- * Beside it goes build/pages/: the same page as an installable PWA for GitHub
- * Pages — a manifest, icons, a service worker that keeps it offline. Its shelf
- * shows the chronologies of a library/ folder beside it on the site: the build
- * puts one there only when given it, `--library DIR` (the Pages workflow gives
- * this repository's library/, a list of files kept on another site).
+ * Beside it goes build/pages/: the same page as an installable PWA — a manifest,
+ * icons, a service worker that keeps it offline. Its shelf shows the chronologies
+ * in a library/ folder beside it: the build puts one there only when given it,
+ * `--library DIR`.
  *
  * The version is package.json's and nowhere else: the page shows it, writes it
  * into every file it saves (meta.generator), and the PWA's cache is named after it.
@@ -35,7 +34,7 @@ const PAGE_BUDGET = 400 * 1024;
 /**
  * package.json's version, and the one the page shows: the same for a build of
  * the commit tagged v<version>, with the commit added for any other —
- * 0.1.0+1a2b3c4 — so a page built from main is not taken for a release. And
+ * 0.1.0+1a2b3c4 — so an ordinary branch build is not taken for a release. And
  * the project's home, which About links to.
  */
 async function readRelease() {
@@ -219,13 +218,11 @@ async function buildPages(html) {
     writeFile(join(dir, 'index.html'), page, 'utf8'),
     writeFile(join(dir, 'sw.js'), worker, 'utf8'),
     writeFile(join(dir, 'manifest.webmanifest'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8'),
-    // Without it Pages runs the files through Jekyll, which is only wasted time here.
-    writeFile(join(dir, '.nojekyll'), '', 'utf8'),
     ...PWA_ICONS.map((path) => copyFile(at('assets', path), join(dir, basename(path)))),
     ...(libraryDir ? [cp(libraryDir, join(dir, 'library'), { recursive: true })] : []),
   ]);
   const shelf = index ? `, library of ${index.files?.length ?? 0} files${origins.length ? ` from ${origins.join(', ')}` : ''}` : '';
-  console.log(`build/pages/ — PWA for GitHub Pages (cache ${cache}${shelf})`);
+  console.log(`build/pages/ — installable PWA (cache ${cache}${shelf})`);
 }
 
 async function buildOnce() {

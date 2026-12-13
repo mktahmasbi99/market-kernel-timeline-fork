@@ -12,8 +12,6 @@ texts and pictures; renamed to `.zip` it is a folder with a readable `timeline.j
 ordinary images. The page holds no data at all, never touches the network, and works from a
 disk.
 
-- **The app**: open [time.marketkernel.com](https://time.marketkernel.com/) — a shelf of
-  chronologies to read, installable and offline.
 - **The file**: `timeline-<tag>.html` from [Releases](https://github.com/MarketKernel/timeline/releases)
   — the same page in one file: download it, double-click it, open a `.timeline`.
 
@@ -208,15 +206,16 @@ no longer needs; `tests/i18n.mjs` fails on either. A new language is one JSON fi
 line in `LANGUAGES` (`src/core/i18n.ts`). Content is not translated by the app: a `.timeline`
 is written in one language, and another language is another file.
 
-`.github/workflows/test.yml` builds and tests every push and pull request and keeps
-`build/timeline.html` as an artifact; a push to `main` runs it through `pages.yml`.
+`.github/workflows/test.yml` builds and tests pull requests and other feature branches and
+keeps `build/timeline.html` as an artifact. The container workflow calls it before publishing
+the `dev` and `latest` images.
 
 ## Versions and releases
 
 The version is written in one place, `package.json`. The build puts it into the page (the
 start screen, the settings, `meta.generator` of every file saved) and into the PWA's cache
 name. A build of the commit tagged `v<version>` shows it as it is; any other adds its
-commit, `0.1.0+1a2b3c4`, so a page from `main` on GitHub Pages is not taken for the release.
+commit, `0.1.0+1a2b3c4`, so ordinary branch builds are not mistaken for releases.
 
 ```sh
 npm version minor           # 0.1.0 -> 0.2.0: package.json, package-lock.json, a commit and the tag v0.2.0
@@ -225,24 +224,6 @@ git push --follow-tags      # the tag starts .github/workflows/release.yml
 
 The release workflow stops if the tag and `package.json` disagree, then attaches
 `timeline-<tag>.html` and `SHA256SUMS.txt`.
-
-## GitHub Pages
-
-The app at [time.marketkernel.com](https://time.marketkernel.com/) is this repository's
-GitHub Pages. `.github/workflows/pages.yml` runs `test.yml` on every push to `main`, then builds and deploys
-`build/pages/` to GitHub Pages (Settings → Pages → Source: GitHub Actions). Each deploy
-changes the cache name in `sw.js`, so the browser picks up the new worker by itself; the
-installed app downloads the new version and waits for Update. An installed PWA runs
-whatever the last deploy put there, while a downloaded file stays the version it is: for a
-version fixed on disk, take `timeline-<tag>.html` from a release and compare it with
-`SHA256SUMS.txt`.
-
-The PWA can show a shelf of chronologies beside it on the site (`library/index.json` and
-the files it lists). `npm run build` puts none there; `npm run build -- --library DIR` copies
-`DIR` to `build/pages/library/`. The Pages workflow builds with this repository's `library/`:
-an `index.json` whose files and covers are on another site, by https:// address.
-[docs/format.md](docs/format.md#a-library) describes a library, and
-`node tools/check.mjs library/` checks one.
 
 ## Layout
 
@@ -273,7 +254,7 @@ an `index.json` whose files and covers are on another site, by https:// address.
 | `src/app/properties.ts`, `look.ts` | Timeline settings and New timeline: the file's texts, cover, dates, second ruler, opening scale and look; the look on the page |
 | `src/app/music.ts` | a timeline's background music: playing, fading, pausing, the toolbar's speaker |
 | `src/app/main.ts`, `settings.ts`, `ui.ts` | start-up, toolbar, settings, toasts and dialogs |
-| `library/index.json` | the shelf of this repository's GitHub Pages: chronologies kept on another site, by address (`npm run build -- --library library`) |
+| `library/index.json` | optional sample shelf catalog for PWA builds (`npm run build -- --library library`) |
 | `assets/` | the icon and the PWA's icons (`tools/icons.mjs` renders them from `icon.svg`) |
 | `tools/` | `check` (files and libraries, as the app reads them), `shots`, `icons`, `i18n`, `chrome` (DevTools protocol), `load` (src/ for Node), `sample` (test files) |
 | `docs/format.md` | the `.timeline` file and a library, for whoever makes them |

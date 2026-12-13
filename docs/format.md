@@ -20,9 +20,8 @@ disagree, the code is right and this page is a bug.
 - A file is written in **one language**. The same chronology in Russian is another file.
 - A **library** is a folder `library/` next to the PWA's `index.html` on a website:
   `.timeline` files, their covers and `index.json`, which lists them — or lists files kept
-  on another site, by address. The PWA's start screen shows it as a shelf, as at
-  [time.marketkernel.com](https://time.marketkernel.com/). The single-file `timeline.html` has no shelf: it opens files
-  from the disk.
+  on another site, by address. The PWA's start screen shows the library as a shelf. The
+  single-file `timeline.html` has no shelf: it opens files from the disk.
 - Timeline itself contains no chronologies. Files are made elsewhere: by hand, by a
   script or by an agent, or in the app ("New timeline", then Save).
 - Check what you made with `node tools/check.mjs` (see [Checking](#checking)). It reads
@@ -441,16 +440,14 @@ it lists may be on another site, by full address:
   first.
 - `tools/check.mjs` does not fetch them: check the files where they are made.
 
-### Publishing and updating
+### Using and updating a shelf
 
 - **Same site, or a site the build was told about.** The PWA fetches from its own origin,
   and from the other sites its library's `index.json` lists files on (above). `index.json`
   itself must be beside the PWA.
-- **This repository's GitHub Pages:** `npm run build` empties `build/pages/`, and the
-  Pages workflow (`.github/workflows/pages.yml`) uploads that folder as it is. It builds with
-  `--library library`, which copies this repository's `library/` into
-  `build/pages/library/` and lets the page reach the sites its `index.json` names. Your own
-  server: put `library/` beside `index.html`, or build with `--library` as well.
+- **Include a shelf in a PWA build:** `npm run build -- --library DIR` copies `DIR` beside
+  the PWA's `index.html` and allows it to reach the sites named in that library's `index.json`.
+  To use your own shelf, put `library/` beside `index.html` or build with `--library DIR`.
 - **"Keep offline"** stores a file in the browser, and the stored copy is used first
   after that. `index.json` is always fetched fresh when online. **To publish a changed
   file, give it a new name** (`moon.en.2.timeline`) and point `index.json` at it, or

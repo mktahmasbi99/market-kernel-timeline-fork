@@ -11,8 +11,6 @@ Timeline открывает файлы `.timeline` — по одному на х
 становится папкой с читаемым `timeline.json` и обычными изображениями. Сама страница не
 содержит никаких данных, никогда не выходит в сеть и работает с диска.
 
-- **Приложение**: откройте [time.marketkernel.com](https://time.marketkernel.com/) — полка
-  хронологий для чтения; устанавливается, работает без сети.
 - **Файл**: `timeline-<тег>.html` из [Releases](https://github.com/MarketKernel/timeline/releases)
   — та же страница одним файлом: скачайте, откройте двойным щелчком, откройте `.timeline`.
 
@@ -195,15 +193,16 @@ TypeScript, и типы самого Node (`@types/node`), чтобы `npm run t
 `LANGUAGES` (`src/core/i18n.ts`). Содержимое приложение не переводит: `.timeline` написан на
 одном языке, другой язык — другой файл.
 
-`.github/workflows/test.yml` собирает и проверяет каждый push и pull request и сохраняет
-`build/timeline.html` как артефакт; push в `main` запускает его через `pages.yml`.
+`.github/workflows/test.yml` собирает и проверяет pull request и другие рабочие ветки и
+сохраняет `build/timeline.html` как артефакт. Workflow контейнеров запускает эту проверку
+перед публикацией образов `dev` и `latest`.
 
 ## Версии и релизы
 
 Версия записана в одном месте — `package.json`. Сборка ставит её в страницу (стартовый экран,
 настройки, `meta.generator` каждого сохранённого файла) и в имя кэша PWA. Сборка коммита с
 тегом `v<версия>` показывает её как есть; любая другая добавляет коммит, `0.1.0+1a2b3c4`, чтобы
-страницу из `main` на GitHub Pages не приняли за релиз.
+обычную сборку рабочей ветки не приняли за релиз.
 
 ```sh
 npm version minor           # 0.1.0 -> 0.2.0: package.json, package-lock.json, коммит и тег v0.2.0
@@ -212,23 +211,6 @@ git push --follow-tags      # тег запускает .github/workflows/releas
 
 Workflow релиза останавливается, если тег и `package.json` расходятся, и прикладывает
 `timeline-<тег>.html` и `SHA256SUMS.txt`.
-
-## GitHub Pages
-
-Приложение на [time.marketkernel.com](https://time.marketkernel.com/) — это GitHub Pages
-этого репозитория. `.github/workflows/pages.yml` на каждый push в `main` запускает `test.yml`, затем собирает и выкладывает
-`build/pages/` на GitHub Pages (Settings → Pages → Source: GitHub Actions). Каждая выкладка
-меняет имя кэша в `sw.js`, так что браузер сам находит новый service worker; установленное
-приложение скачивает новую версию и ждёт кнопки «Обновить». Установленная PWA работает с тем,
-что выложено последним, а скачанный файл остаётся своей версией: для версии, зафиксированной на
-диске, возьмите `timeline-<тег>.html` из релиза и сверьте с `SHA256SUMS.txt`.
-
-PWA умеет показывать полку хронологий рядом с ней на сайте (`library/index.json` и
-перечисленные в нём файлы). `npm run build` туда ничего не кладёт; `npm run build -- --library DIR`
-копирует `DIR` в `build/pages/library/`. Workflow GitHub Pages собирает с `library/` этого
-репозитория: `index.json`, чьи файлы и обложки лежат на другом сайте, по адресам https://.
-Как устроена библиотека — в [docs/format.md](../format.md#a-library), проверка —
-`node tools/check.mjs library/`.
 
 ## Устройство
 
@@ -258,7 +240,7 @@ PWA умеет показывать полку хронологий рядом �
 | `src/app/properties.ts`, `look.ts` | настройки хронологии и «Новая хронология»: тексты файла, обложка, даты, масштаб при открытии, оформление; оформление на странице |
 | `src/app/music.ts` | фоновая музыка хронологии: проигрывание, плавное начало, пауза, динамик на панели |
 | `src/app/main.ts`, `settings.ts`, `ui.ts` | запуск, панель инструментов, настройки, уведомления и диалоги |
-| `library/index.json` | полка GitHub Pages этого репозитория: хронологии с другого сайта, по адресам (`npm run build -- --library library`) |
+| `library/index.json` | пример полки для сборок PWA (`npm run build -- --library library`) |
 | `assets/` | иконка и иконки PWA (`tools/icons.mjs` рисует их из `icon.svg`) |
 | `tools/` | `check` (файлы и библиотеки — так, как их читает приложение), `shots`, `icons`, `i18n`, `chrome` (протокол DevTools), `load` (src/ для Node), `sample` (файлы для тестов) |
 | `docs/format.md` | файл `.timeline` и библиотека — для тех, кто их делает |
