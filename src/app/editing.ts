@@ -22,7 +22,7 @@
 import { itemChange, imageChange, fieldChange, type Change } from '../core/commands';
 import { endDay, formatDuration, formatRange, formatWhen, isNow, shiftWhen, snapTo, startOf, type When } from '../core/dates';
 import { shortId } from '../core/hash';
-import { t, tn } from '../core/i18n';
+import { interpolate, pluralize } from '../core/text';
 import { MAX_SHIFT, picturesOf, spanOf, type CardSize, type Item, type ItemKind } from '../core/model';
 import { byId, h, isMac, isNarrow, isTouch, isTyping, swallowClick, trackPointer } from './dom';
 import { deleteItem, openEditor, SIZE_OPTIONS, sizeLabel, whenAt } from './editor';
@@ -55,17 +55,17 @@ export function setEditing(on: boolean): void {
 function hintText(): string {
   // A phone has room for one short line.
   if (placing && isNarrow()) {
-    return placing.kind === 'event' ? t('editbar', 'Tap where it happened.') : t('editbar', 'Drag from its start to its end.');
+    return placing.kind === 'event' ? interpolate('Tap where it happened.') : interpolate('Drag from its start to its end.');
   }
   switch (placing?.kind) {
     case 'event':
-      return t('editbar', 'Click on the strip where the event happened.');
+      return interpolate('Click on the strip where the event happened.');
     case 'period':
-      return t('editbar', 'Drag along the strip from the start of the period to its end.');
+      return interpolate('Drag along the strip from the start of the period to its end.');
     default:
       return isTouch()
-        ? t('editbar', 'Drag cards and bars to move them — their dates stay. Long-press to add an event.')
-        : t('editbar', 'Drag cards anywhere and bars up or down — their dates stay; a card’s corner resizes it. Drop photos on the strip.');
+        ? interpolate('Drag cards and bars to move them — their dates stay. Long-press to add an event.')
+        : interpolate('Drag cards anywhere and bars up or down — their dates stay; a card’s corner resizes it. Drop photos on the strip.');
   }
 }
 
@@ -76,8 +76,8 @@ function updateEditBar(): void {
   const mod = isMac() ? '⌘' : 'Ctrl+';
   undo.disabled = !history?.canUndo;
   redo.disabled = !history?.canRedo;
-  undo.title = history?.undoLabel ? t('editbar', 'Undo: {what}', { what: history.undoLabel }) + ` (${mod}Z)` : t('editbar', 'Nothing to undo');
-  redo.title = history?.redoLabel ? t('editbar', 'Redo: {what}', { what: history.redoLabel }) + ` (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})` : t('editbar', 'Nothing to redo');
+  undo.title = history?.undoLabel ? interpolate('Undo: {what}', { what: history.undoLabel }) + ` (${mod}Z)` : interpolate('Nothing to undo');
+  redo.title = history?.redoLabel ? interpolate('Redo: {what}', { what: history.redoLabel }) + ` (${isMac() ? '⇧⌘Z' : 'Ctrl+Y'})` : interpolate('Nothing to redo');
   byId('edit-hint').textContent = hintText();
   byId('edit-cancel').hidden = !placing;
   for (const b of document.querySelectorAll<HTMLElement>('.add-button[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === placing?.kind));
@@ -226,7 +226,6 @@ function setupEditBar(): void {
   on('changed', updateEditBar);
   on('opened', updateEditBar);
   on('saved', updateEditBar);
-  on('language', updateEditBar);
 }
 
 /* ------------------------------------------------------------------ *
@@ -307,18 +306,18 @@ function setupDragging(): void {
         const changed: Item = { ...item, lane, shift };
         if (!shift) delete changed.shift;
         next = lane === item.lane && changed.shift === item.shift ? [] : [itemChange(doc, item.id, changed)];
-        text = `${formatWhen(item.start)} · ${t('editor', 'Row {n}', { n: lane + 1 })}`;
+        text = `${formatWhen(item.start)} · ${interpolate('Row {n}', { n: lane + 1 })}`;
         target.style.transform = `translate(${shift - (item.shift ?? 0)}px, ${(placed.row - lane) * ROW}px)`;
         strip.leanPointer(item.id, shift, lane);
-        label = t('editor', 'Move {title}', { title: item.title });
+        label = interpolate('Move {title}', { title: item.title });
       } else if (item.kind === 'period') {
         // A bar moves only up or down, to another row — one past the last row starts a new one. Its dates are set in its window.
         const slot = strip.barSlotAt(e.clientY);
         if (!slot) return;
         next = slot.row === strip.barRowOf(item.id) ? [] : [itemChange(doc, item.id, { ...item, lane: slot.row })];
-        text = `${formatRange(item.start, item.end)} · ${t('editor', 'Row {n}', { n: slot.row + 1 })}`;
+        text = `${formatRange(item.start, item.end)} · ${interpolate('Row {n}', { n: slot.row + 1 })}`;
         target.style.transform = `translateY(${slot.y - parseFloat(target.style.top || '0')}px)`;
-        label = t('editor', 'Move {title}', { title: item.title });
+        label = interpolate('Move {title}', { title: item.title });
       } else {
         // An era boundary: when the neighbour touches this edge, both move; otherwise the edge alone.
         const other = neighbour(mode === 'boundary-left' ? 'left' : 'right');
@@ -347,7 +346,7 @@ function setupDragging(): void {
           text = formatWhen(end);
         }
         target.style.boxShadow = 'inset 0 0 0 2px var(--accent)';
-        label = t('editor', 'Move the boundary of {title}', { title: item.title });
+        label = interpolate('Move the boundary of {title}', { title: item.title });
       }
       tip(text, e.clientX - rect.left, e.clientY - rect.top - 36);
     };
@@ -415,11 +414,11 @@ function resizeCard(event: PointerEvent, card: HTMLElement, item: Item): void {
     const changed: Item = { ...item };
     if (size === 'normal') delete changed.size;
     else changed.size = size;
-    run(t('editor', 'Resize {title}', { title: item.title }), [itemChange(doc, item.id, changed)]);
+    run(interpolate('Resize {title}', { title: item.title }), [itemChange(doc, item.id, changed)]);
     // Made smaller than this zoom shows cards of: it is a dot now — say why, or it seems lost.
     setTimeout(() => {
       if (strip.placed.get(item.id)?.mode === 'dot') {
-        toast(t('editor', '“{title}” is {size} now: cards that size show from closer. Zoom in to see it.', { title: item.title, size: sizeLabel(size).toLowerCase() }));
+        toast(interpolate('“{title}” is {size} now: cards that size show from closer. Zoom in to see it.', { title: item.title, size: sizeLabel(size).toLowerCase() }));
       }
     }, 120);
   };
@@ -464,7 +463,7 @@ async function addPhotos(files: File[], dropDay: number, onto: Item | null): Pro
   const session = app.session;
   if (!session) return;
   const doc = session.doc;
-  const close = toast(t('editor', 'Reading pictures…'), { duration: 0 });
+  const close = toast(interpolate('Reading pictures…'), { duration: 0 });
   const changes: Change[] = [];
   const taken = new Set(doc.items.map((i) => i.id));
   /** Pictures dropped on an item join its gallery; the first becomes its card's picture if it had none. */
@@ -478,7 +477,7 @@ async function addPhotos(files: File[], dropDay: number, onto: Item | null): Pro
         encoded = await encodeImage(file);
       } catch (error) {
         // One picture that cannot be read is skipped, as in the editor: the others still come in.
-        toast(t('editor', 'This picture could not be read: {error}', { error: (error as Error).message }), { kind: 'error' });
+        toast(interpolate('This picture could not be read: {error}', { error: (error as Error).message }), { kind: 'error' });
         continue;
       }
       session.store.added.set(encoded.hash, { ext: encoded.ext, thumb: encoded.thumb, image: encoded.image });
@@ -495,7 +494,7 @@ async function addPhotos(files: File[], dropDay: number, onto: Item | null): Pro
       const id = shortId('e', taken);
       taken.add(id);
       const start: When = encoded.taken ? { y: encoded.taken.y, m: encoded.taken.m, d: encoded.taken.d } : whenAt(dropDay);
-      const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || t('editor', 'Photo');
+      const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || interpolate('Photo');
       changes.push(itemChange(doc, id, { id, kind: 'event', start, title, image: encoded.hash }));
       added++;
       firstId ||= id;
@@ -510,8 +509,8 @@ async function addPhotos(files: File[], dropDay: number, onto: Item | null): Pro
     firstId = onto.id;
   }
   if (!changes.length || !added) return;
-  run(onto ? tn('editor', 'Add {count} picture to {title}', 'Add {count} pictures to {title}', added, { title: onto.title }) : tn('editor', 'Add {count} photo', 'Add {count} photos', added), changes);
-  if (onto && added) toast(tn('editor', '{count} picture added to “{title}”', '{count} pictures added to “{title}”', added, { title: onto.title }));
+  run(onto ? pluralize('Add {count} picture to {title}', 'Add {count} pictures to {title}', added, { title: onto.title }) : pluralize('Add {count} photo', 'Add {count} photos', added), changes);
+  if (onto && added) toast(pluralize('{count} picture added to “{title}”', '{count} pictures added to “{title}”', added, { title: onto.title }));
   const first = doc.items.find((i) => i.id === firstId);
   if (first) {
     app.strip.reveal(first);
@@ -596,11 +595,11 @@ async function makeAnchor(id: string): Promise<void> {
   const item = session?.doc.items.find((i) => i.id === id);
   if (!session || !item) return;
   const current = session.doc.anchor;
-  if (current && !(await confirmDialog(t('editor', 'Count years from here?'), t('editor', 'The second ruler counts from “{title}” instead of “{old}”.', { title: item.title, old: current.label }), t('editor', 'Count from here')))) {
+  if (current && !(await confirmDialog(interpolate('Count years from here?'), interpolate('The second ruler counts from “{title}” instead of “{old}”.', { title: item.title, old: current.label }), interpolate('Count from here')))) {
     return;
   }
-  run(t('editor', 'Count years from {title}', { title: item.title }), [fieldChange(session.doc, 'anchor', { item: item.id, label: item.title, base: 0 })]);
-  if (!app.settings.secondRuler) toast(t('editor', 'The second ruler is off in Settings.'));
+  run(interpolate('Count years from {title}', { title: item.title }), [fieldChange(session.doc, 'anchor', { item: item.id, label: item.title, base: 0 })]);
+  if (!app.settings.secondRuler) toast(interpolate('The second ruler is off in Settings.'));
 }
 
 export function setupEditing(): void {

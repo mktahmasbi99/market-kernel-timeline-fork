@@ -5,7 +5,7 @@
  */
 
 import { daysInMonth, isValidWhen, monthName, today, type When } from '../core/dates';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { h } from './dom';
 
 /** A heading inside a long form. */
@@ -34,27 +34,27 @@ export interface DateField {
 /** A date as day, month, year and era, with "c." and a spread; with `withNow`, "Until today" too. */
 export function dateField(label: string, initial: When | undefined, withNow = false, isNowInitially = false): DateField {
   const w = initial ?? today();
-  const year = h('input', { class: 'field-input date-year', type: 'number', min: '1', step: '1', value: String(w.y <= 0 ? 1 - w.y : w.y), 'aria-label': t('editor', 'Year') });
+  const year = h('input', { class: 'field-input date-year', type: 'number', min: '1', step: '1', value: String(w.y <= 0 ? 1 - w.y : w.y), 'aria-label': interpolate('Year') });
   const era = h(
     'select',
-    { class: 'field-input date-era', 'aria-label': t('editor', 'Era') },
-    h('option', { value: 'ad', selected: w.y > 0 }, t('editor', 'AD')),
-    h('option', { value: 'bc', selected: w.y <= 0 }, t('editor', 'BC')),
+    { class: 'field-input date-era', 'aria-label': interpolate('Era') },
+    h('option', { value: 'ad', selected: w.y > 0 }, interpolate('AD')),
+    h('option', { value: 'bc', selected: w.y <= 0 }, interpolate('BC')),
   );
   const month = h(
     'select',
-    { class: 'field-input date-month', 'aria-label': t('editor', 'Month') },
-    h('option', { value: '' }, t('editor', '— month')),
+    { class: 'field-input date-month', 'aria-label': interpolate('Month') },
+    h('option', { value: '' }, interpolate('— month')),
     ...Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: w.m === i + 1 }, monthName(i + 1))),
   );
   const day = h(
     'select',
-    { class: 'field-input date-day', 'aria-label': t('editor', 'Day') },
-    h('option', { value: '' }, t('editor', '— day')),
+    { class: 'field-input date-day', 'aria-label': interpolate('Day') },
+    h('option', { value: '' }, interpolate('— day')),
     ...Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1), selected: w.d === i + 1 }, String(i + 1))),
   );
   const approx = h('input', { type: 'checkbox', checked: !!w.approx });
-  const spread = h('input', { class: 'field-input date-spread', type: 'number', min: '0', step: '1', value: w.spread ? String(w.spread) : '', placeholder: '±', 'aria-label': t('editor', 'Give or take, years') });
+  const spread = h('input', { class: 'field-input date-spread', type: 'number', min: '0', step: '1', value: w.spread ? String(w.spread) : '', placeholder: '±', 'aria-label': interpolate('Give or take, years') });
   const nowBox = h('input', { type: 'checkbox', checked: isNowInitially });
   const sync = () => {
     day.disabled = !month.value;
@@ -71,15 +71,15 @@ export function dateField(label: string, initial: When | undefined, withNow = fa
     month,
     year,
     era,
-    h('label', { class: 'inline-check', title: t('editor', 'Approximate: shown as “c.”') }, approx, h('span', {}, t('editor', 'c.'))),
-    h('label', { class: 'inline-spread' }, h('span', {}, '±'), spread, h('span', {}, t('editor', 'yrs'))),
+    h('label', { class: 'inline-check', title: interpolate('Approximate: shown as “c.”') }, approx, h('span', {}, interpolate('c.'))),
+    h('label', { class: 'inline-spread' }, h('span', {}, '±'), spread, h('span', {}, interpolate('yrs'))),
   );
   const el = h(
     'fieldset',
     { class: 'field date-field' },
     h('legend', { class: 'field-label' }, label),
     row,
-    withNow ? h('label', { class: 'inline-check' }, nowBox, h('span', {}, t('editor', 'Until today'))) : null,
+    withNow ? h('label', { class: 'inline-check' }, nowBox, h('span', {}, interpolate('Until today'))) : null,
   );
   return {
     el,
@@ -153,7 +153,7 @@ export function colorField(options: {
   const palette = options.palette ?? PALETTE;
   let color = options.initial;
   const labelId = `color-label-${++colorFields}`;
-  const custom = h('input', { class: 'color-custom', type: 'color', value: color ?? options.none.color, title: t('editor', 'Another colour'), 'aria-label': t('editor', 'Another colour') });
+  const custom = h('input', { class: 'color-custom', type: 'color', value: color ?? options.none.color, title: interpolate('Another colour'), 'aria-label': interpolate('Another colour') });
   const swatches = [undefined, ...palette].map((c) =>
     h('button', {
       class: c ? 'color-swatch' : 'color-swatch color-swatch--none',

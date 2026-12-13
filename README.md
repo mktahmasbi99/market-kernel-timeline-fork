@@ -1,15 +1,13 @@
 # Timeline
 
-**English** · [Русский](docs/readme/README.ru.md)
+**English**
 
 A chronology viewer and editor in one HTML file. Time runs left to right, things
 sit on it, you can grab them.
 
 Timeline opens `.timeline` files — one per chronology: world history, the history of a
-country, of science, of one's own life. A file is written in one language (a history of
-flight in Russian is `flight.ru.timeline`, beside `flight.en.timeline`) and holds its own
-texts and pictures; renamed to `.zip` it is a folder with a readable `timeline.json` and
-ordinary images. The page holds no data at all, never touches the network, and works from a
+country, of science, of one's own life. A file holds its own texts and pictures; renamed to `.zip`, it is a folder with a readable
+`timeline.json` and ordinary images. The page holds no data at all, never touches the network, and works from a
 disk.
 
 - **The file**: `timeline-<tag>.html` from [Releases](https://github.com/MarketKernel/timeline/releases)
@@ -33,7 +31,7 @@ disk.
 - **Read**: a click on a card, a bar or an era opens its details — the picture with its
   caption and credit, the date as precisely as the source gives it, references, the text,
   links, and previous/next in time. Search with `/` across titles, texts and references.
-  The file's texts are shown in its own language whatever the interface speaks.
+  The interface is always English; timeline text and language metadata are preserved as written.
 - **Second ruler**: years counted from the file's anchor (from a city's founding, from the
   first flight, the age in a life), set in Timeline settings or with "Count years from here"
   on an item. Select a period and the ruler shows that person's age.
@@ -72,8 +70,8 @@ disk.
   first.
 - **Timeline settings** (the pencil at the start of the edit bar) belong to the file, not to
   the reader: its title, description and cover (any picture — chosen, from a library file,
-  pasted or dropped); its **author**, if you like (a name, a website, a contact); the language
-  of its texts; where it **begins and ends** (its first and
+  pasted or dropped); its **author**, if you like (a name, a website, a contact); where it
+  **begins and ends** (its first and
   last item, a date, or the present day — with an end the strip stops there, as it does at
   the start); the **second ruler** (years from a date: an age, a city's years); the scale it
   opens at; and its **look** — the colour of the paper (kept in its
@@ -197,14 +195,9 @@ Node 22+ and a local Chrome (for the browser tests, the screenshots and the icon
 build, and Node's own types (`@types/node`) so that `npm run typecheck` checks `tools/` and
 `tests/` too.
 
-## Translations
+## Interface language
 
-The English text lives in the code: `t('context', 'English text')`,
-`tn('context', '{count} item', '{count} items', n)`, `data-i18n` in the template. Other
-languages are `src/locales/<code>.json`. `npm run i18n` prints what a dictionary lacks or
-no longer needs; `tests/i18n.mjs` fails on either. A new language is one JSON file and one
-line in `LANGUAGES` (`src/core/i18n.ts`). Content is not translated by the app: a `.timeline`
-is written in one language, and another language is another file.
+The interface, settings, and date labels are English. New timelines use `lang: "en"`; existing timelines keep their original `lang` metadata and text when saved.
 
 `.github/workflows/test.yml` builds and tests pull requests and other feature branches and
 keeps `build/timeline.html` as an artifact. The container workflow calls it before publishing
@@ -230,18 +223,18 @@ The release workflow stops if the tag and `package.json` disagree, then attaches
 | Path | |
 | --- | --- |
 | `build.mjs` | bundles `src/` into `build/timeline.html` (CSP, hash-pinned script, self-containment checks) and `build/pages/` |
-| `src/core/dates.ts` | day numbers, precision, display in en/ru, parsing of source dates |
+| `src/core/dates.ts` | day numbers, precision, English display and parsing of source dates |
 | `src/core/scale.ts` | the zoom: the presets (those a file can be shown at), "1 px = 1 year", the scale bar, the view |
 | `src/core/ruler.ts` | ticks at any zoom, no year 0, the anchor ruler |
 | `src/core/layout.ts` | cards in rows, over each other where they must; bars packed into rows |
 | `src/core/zip.ts` | the zip: lazy reader, streamed writer, byte-for-byte copies |
-| `src/core/library.ts` | a library's `index.json`: its rules, and which language of a chronology the shelf shows |
+| `src/core/library.ts` | a library's `index.json`: its rules, and English chronology entries the shelf shows |
 | `src/core/archive.ts` | reading a `.timeline` as the page and `tools/check.mjs` both do: the zip, `timeline.json`, the missing pictures and music |
 | `src/core/model.ts` | the file's types, field-by-field validation, deterministic output |
 | `src/core/commands.ts` | the undo stack |
 | `src/core/eras.ts` | eras as a list: each row where an era begins, the end the day before the next; read, checked, written back |
 | `src/core/style.ts` | a file's paper colour → the paper tones of the light and the dark theme (OKLCH) |
-| `src/core/search.ts`, `markdown.ts`, `exif.ts`, `hash.ts`, `templates.ts`, `i18n.ts` | search, text, photo dates, hashes, a new file's id, languages |
+| `src/core/search.ts`, `markdown.ts`, `exif.ts`, `hash.ts`, `templates.ts`, `text.ts` | search, text, photo dates, hashes and English interface strings |
 | `src/app/view.ts` | the strip: cards, dots, eras, bars, rulers, panning and zooming |
 | `src/app/minimap.ts`, `details.ts`, `gallery.ts`, `search.ts`, `reading.ts` | the mini-map, the details panel, its pictures and full screen, search, keyboard |
 | `src/app/editing.ts`, `editor.ts` | edit mode on the strip (the edit bar, adding, drags, resizing, dropped photos, the keys); an item's dialog |
@@ -256,7 +249,7 @@ The release workflow stops if the tag and `package.json` disagree, then attaches
 | `src/app/main.ts`, `settings.ts`, `ui.ts` | start-up, toolbar, settings, toasts and dialogs |
 | `library/index.json` | optional sample shelf catalog for PWA builds (`npm run build -- --library library`) |
 | `assets/` | the icon and the PWA's icons (`tools/icons.mjs` renders them from `icon.svg`) |
-| `tools/` | `check` (files and libraries, as the app reads them), `shots`, `icons`, `i18n`, `chrome` (DevTools protocol), `load` (src/ for Node), `sample` (test files) |
+| `tools/` | `check` (files and libraries, as the app reads them), `shots`, `icons`, `chrome` (DevTools protocol), `load` (src/ for Node), `sample` (test files) |
 | `docs/format.md` | the `.timeline` file and a library, for whoever makes them |
 | `tests/` | unit tests per module; `app.mjs` and `pwa.mjs` in headless Chrome |
 

@@ -30,17 +30,16 @@ export async function sampleTimeline(overrides = {}, entries = {}) {
 
 /**
  * A shelf for the PWA test, written into `dir` as a packed library would be:
- * the sample in English and in Russian (one chronology, two files), a second
+ * the English sample chronology, a second
  * chronology in English only, a cover, and index.json.
  */
 export async function sampleLibrary(dir) {
-  const { meta, items, images } = JSON.parse(await readFile(join(root, 'tests', 'fixtures', 'sample.json'), 'utf8'));
+  const { items, images } = JSON.parse(await readFile(join(root, 'tests', 'fixtures', 'sample.json'), 'utf8'));
   // The counts index.json gives are the files' own: tools/check.mjs holds the library to them.
   const pictures = Object.keys(images).length;
   const big = { events: 60, images: 6 };
   const files = [
     { group: 'flight', lang: 'en', title: 'A short history of flight', span: '1783 – now', bytes: await sampleTimeline(), items: items.length, images: pictures, cover: 'covers/flight-sample.svg' },
-    { group: 'flight', lang: 'ru', title: 'Краткая история полёта', span: '1783 – сейчас', bytes: await sampleTimeline({ lang: 'ru', title: 'Краткая история полёта', meta: { ...meta, id: 'flight-sample-ru' } }), items: items.length, images: pictures, cover: 'covers/flight-sample.svg' },
     { group: 'big', lang: 'en', title: 'A thousand events', span: '1000 BC – AD 2000', bytes: await bigTimeline(big.events, big.images), items: big.events, images: big.images, cover: null },
   ];
   await mkdir(join(dir, 'covers'), { recursive: true });

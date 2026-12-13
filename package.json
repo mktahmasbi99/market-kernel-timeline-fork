@@ -17,7 +17,6 @@
     "test:browser": "node tests/app.mjs && node tests/pwa.mjs",
     "timeline": "node tools/timeline.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run test:browser",
-    "i18n": "node tools/i18n.mjs",
     "shots": "node tests/app.mjs --shots",
     "icons": "node tools/icons.mjs"
   },

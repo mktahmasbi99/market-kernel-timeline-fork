@@ -19,7 +19,7 @@ const { doc } = parseDoc({
 const ids = (q) => search(doc.items, q).map((h) => h.item.id);
 check('normalize', normalize('Ёлка Café'), 'елка cafe');
 check('by title', ids('pente'), ['pentecost']);
-check('in Russian', ids('апост'), ['peter']);
+check('Unicode search', ids('апост'), ['peter']);
 check('ё matches е', ids('петр'), ['peter']);
 check('accents do not matter', ids('cafe'), ['cafe']);
 check('titles before tags', ids('creed'), ['creed', 'nicaea']);

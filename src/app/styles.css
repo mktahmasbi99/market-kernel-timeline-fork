@@ -444,11 +444,6 @@ svg {
   white-space: nowrap;
 }
 
-.cover-languages {
-  margin: 6px 12px 0;
-  font-size: 12px;
-  color: var(--ink-faint);
-}
 
 .cover-check {
   margin: 6px 12px 0;

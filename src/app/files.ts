@@ -11,7 +11,7 @@
  */
 
 import { readArchive, readDoc, ReadError, type ReadErrorCode } from '../core/archive';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { serializeDoc, usedImages, type Doc, type Warning } from '../core/model';
 import { blobSource, isJunk, ZipWriter, type Sink, type ZipArchive } from '../core/zip';
 import { ImageStore, type MediaFolder } from './images';
@@ -38,12 +38,12 @@ const encoder = new TextEncoder();
 
 /** Why a file did not open, as the reader is told it; a model's refusal is already in the reader's language. */
 const READ_ERRORS: Record<Exclude<ReadErrorCode, 'model'>, () => string> = {
-  'not-zip': () => t('files', 'This is not a timeline file.'),
-  truncated: () => t('files', 'The file is cut short — it may not have finished copying.'),
-  zip64: () => t('files', 'The file is over 4 GB, which a timeline cannot be.'),
-  'no-json': () => t('files', 'This zip has no timeline.json inside: it is not a timeline.'),
-  'json-damaged': () => t('files', 'timeline.json in this file is damaged.'),
-  'json-invalid': () => t('files', 'timeline.json in this file is not valid JSON.'),
+  'not-zip': () => interpolate('This is not a timeline file.'),
+  truncated: () => interpolate('The file is cut short — it may not have finished copying.'),
+  zip64: () => interpolate('The file is over 4 GB, which a timeline cannot be.'),
+  'no-json': () => interpolate('This zip has no timeline.json inside: it is not a timeline.'),
+  'json-damaged': () => interpolate('timeline.json in this file is damaged.'),
+  'json-invalid': () => interpolate('timeline.json in this file is not valid JSON.'),
 };
 
 /** Reads a .timeline (or a bare timeline.json, an author's convenience). */
@@ -279,7 +279,7 @@ async function shareFile(blob: Blob, name: string): Promise<boolean> {
 
 /** "640 KB", "12.5 MB". */
 export function sizeText(bytes: number): string {
-  return bytes < 1 << 20 ? t('files', '{n} KB', { n: Math.max(1, Math.round(bytes / 1024)) }) : t('files', '{n} MB', { n: (bytes / 1024 / 1024).toFixed(1) });
+  return bytes < 1 << 20 ? interpolate('{n} KB', { n: Math.max(1, Math.round(bytes / 1024)) }) : interpolate('{n} MB', { n: (bytes / 1024 / 1024).toFixed(1) });
 }
 
 export const canSaveInPlace = (): boolean => typeof window !== 'undefined' && 'showSaveFilePicker' in window;

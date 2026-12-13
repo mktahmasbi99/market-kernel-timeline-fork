@@ -48,7 +48,6 @@ type Events = {
   open: string;
   settings: void;
   editing: boolean;
-  language: void;
   /** The start screen is shown: the recent files and the shelf are drawn again. */
   start: void;
   /** "Count years from here" on an item. */

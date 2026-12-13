@@ -5,7 +5,7 @@
 
 import { History } from '../core/commands';
 import { dateOf, formatRange, isNow, midOf, todayDay } from '../core/dates';
-import { language, t, tn } from '../core/i18n';
+import { interpolate, pluralize } from '../core/text';
 import { extentOf, parseDoc, serializeDoc, usedImages, type Doc, type Warning } from '../core/model';
 import { pxPerDayOf } from '../core/scale';
 import { blobSource, openZip, rootPrefix } from '../core/zip';
@@ -51,7 +51,7 @@ const draftKey = (doc: Doc, name: string) => `${doc.meta.id}|${name}`;
 /** Opens a file; `handle` lets Save write back into it. */
 export async function openFile(file: File, handle: FileSystemFileHandle | null = null, remote = false, saved?: ServerSave): Promise<boolean> {
   if (app.busy) {
-    toast(t('files', 'Another file is still opening — try again in a moment.'));
+    toast(interpolate('Another file is still opening — try again in a moment.'));
     return false;
   }
   // Read the new file first: one that does not open must not close the one that is open.
@@ -60,7 +60,7 @@ export async function openFile(file: File, handle: FileSystemFileHandle | null =
   try {
     opened = await readTimeline(file);
   } catch (error) {
-    toast(error instanceof FileError ? error.message : t('files', 'The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 8000 });
+    toast(error instanceof FileError ? error.message : interpolate('The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 8000 });
     return false;
   } finally {
     app.busy = false;
@@ -76,7 +76,7 @@ export async function openFile(file: File, handle: FileSystemFileHandle | null =
         renamed = true;
       }
     } catch (error) {
-      toast(t('files', 'Could not check saved titles: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+      toast(interpolate('Could not check saved titles: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
       return false;
     }
   }
@@ -155,19 +155,19 @@ function showWarnings(warnings: Warning[]): void {
   const newer = warnings.some((w) => w.code === 'newer-version');
   const other = warnings.length - skipped - missing - (newer ? 1 : 0);
   const parts: string[] = [];
-  if (newer) parts.push(t('files', 'made by a newer version'));
-  if (skipped) parts.push(tn('files', '{count} item skipped', '{count} items skipped', skipped));
-  if (missing) parts.push(tn('files', '{count} image missing', '{count} images missing', missing));
-  if (other) parts.push(tn('files', '{count} field left out', '{count} fields left out', other));
+  if (newer) parts.push(interpolate('made by a newer version'));
+  if (skipped) parts.push(pluralize('{count} item skipped', '{count} items skipped', skipped));
+  if (missing) parts.push(pluralize('{count} image missing', '{count} images missing', missing));
+  if (other) parts.push(pluralize('{count} field left out', '{count} fields left out', other));
   toast(parts.join(', '), {
     duration: 12000,
     action: {
-      label: t('files', 'Details'),
+      label: interpolate('Details'),
       run: () =>
         void dialog({
-          title: t('files', 'What could not be read'),
+          title: interpolate('What could not be read'),
           body: h('ul', { class: 'warning-list' }, ...warnings.map((w) => h('li', {}, w.text))),
-          buttons: [{ label: t('ui', 'Close'), value: 'ok', primary: true }],
+          buttons: [{ label: interpolate('Close'), value: 'ok', primary: true }],
         }),
     },
   });
@@ -183,7 +183,7 @@ async function rememberRecent(session: Session): Promise<void> {
     try {
       await addServerRecent({ name: session.serverFile.name, title: doc.title, kind: doc.meta.kind, span, items: doc.items.length });
     } catch (error) {
-      toast(t('files', 'Could not sync Recent to the NAS: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error' });
+      toast(interpolate('Could not sync Recent to the NAS: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error' });
     }
     return;
   }
@@ -195,10 +195,10 @@ async function offerDraft(session: Session): Promise<void> {
   const draft = await loadDraft(draftKey(session.doc, session.name));
   if (!draft) return;
   const restore = await confirmDialog(
-    t('files', 'Unsaved changes'),
-    t('files', 'Restore unsaved changes to {name} from {when}?', { name: session.name, when: new Date(draft.saved).toLocaleString(language()) }),
-    t('files', 'Restore'),
-    t('files', 'Discard'),
+    interpolate('Unsaved changes'),
+    interpolate('Restore unsaved changes to {name} from {when}?', { name: session.name, when: new Date(draft.saved).toLocaleString('en') }),
+    interpolate('Restore'),
+    interpolate('Discard'),
   );
   if (!restore) {
     await dropDraft(draft.key);
@@ -227,11 +227,11 @@ const savedName = (session: Session): string => (session.remote ? fileNameFor(se
 async function askUniqueTitle(suggested: string, except?: string): Promise<string | null> {
   let duplicate = false;
   while (true) {
-    const input = h('input', { class: 'field-input', type: 'text', value: suggested, required: true, 'aria-label': t('properties', 'Title') });
+    const input = h('input', { class: 'field-input', type: 'text', value: suggested, required: true, 'aria-label': interpolate('Title') });
     const answer = await dialog({
-      title: duplicate ? t('files', 'Title already used') : t('files', 'Choose a new title'),
-      body: duplicate ? h('div', {}, h('p', {}, t('files', 'A timeline with this title already exists. Choose another title.')), input) : input,
-      buttons: [{ label: t('ui', 'Cancel'), value: 'cancel' }, { label: t('files', 'Continue'), value: 'continue', primary: true }],
+      title: duplicate ? interpolate('Title already used') : interpolate('Choose a new title'),
+      body: duplicate ? h('div', {}, h('p', {}, interpolate('A timeline with this title already exists. Choose another title.')), input) : input,
+      buttons: [{ label: interpolate('Cancel'), value: 'cancel' }, { label: interpolate('Continue'), value: 'continue', primary: true }],
       check: (value) => value !== 'continue' || !!input.value.trim(),
     });
     if (answer !== 'continue') return null;
@@ -295,7 +295,7 @@ export async function save(as = false): Promise<boolean> {
       session.name = session.serverFile.name;
     } else if (handle) {
       if (!(await permitted(handle, true))) {
-        toast(t('files', 'No permission to write the file.'), { kind: 'error' });
+        toast(interpolate('No permission to write the file.'), { kind: 'error' });
         return false;
       }
       result = await saveToHandle(handle, session.doc, session.store, session.archive, session.prefix);
@@ -324,13 +324,13 @@ export async function save(as = false): Promise<boolean> {
     const size = sizeText(result.bytes);
     toast(
       result.dropped
-        ? tn('files', 'Saved, {size}; {count} unused image removed', 'Saved, {size}; {count} unused images removed', result.dropped, { size })
-        : t('files', 'Saved, {size}', { size }),
+        ? pluralize('Saved, {size}; {count} unused image removed', 'Saved, {size}; {count} unused images removed', result.dropped, { size })
+        : interpolate('Saved, {size}', { size }),
     );
     emit('saved');
     return true;
   } catch (error) {
-    toast(t('files', 'Could not save: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+    toast(interpolate('Could not save: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
     return false;
   } finally {
     app.busy = false;
@@ -343,12 +343,12 @@ export async function closeSession(): Promise<boolean> {
   if (!session) return true;
   if (session.history.dirty) {
     const choice = await dialog({
-      title: t('files', 'Save changes to {name}?', { name: session.doc.title }),
-      body: t('files', 'Your changes are lost if you do not save them.'),
+      title: interpolate('Save changes to {name}?', { name: session.doc.title }),
+      body: interpolate('Your changes are lost if you do not save them.'),
       buttons: [
-        { label: t('files', 'Cancel'), value: 'cancel' },
-        { label: t('files', 'Don’t save'), value: 'discard', danger: true },
-        { label: t('files', 'Save'), value: 'save', primary: true },
+        { label: interpolate('Cancel'), value: 'cancel' },
+        { label: interpolate('Don’t save'), value: 'discard', danger: true },
+        { label: interpolate('Save'), value: 'save', primary: true },
       ],
     });
     if (choice === 'save') {

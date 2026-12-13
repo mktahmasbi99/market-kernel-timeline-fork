@@ -4,7 +4,7 @@
  * details, Esc to step back out.
  */
 
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { inTimeOrder, itemDay, type Item } from '../core/model';
 import { byId, isNarrow, isTyping } from './dom';
 import { Details } from './details';
@@ -21,7 +21,7 @@ export function select(id: string | null, focusPanel = false, reveal = true): vo
   const strip = app.strip;
   const found = item(id);
   strip.selected = found?.id ?? null;
-  strip.tempAnchor = found?.kind === 'period' ? { at: found.start, label: t('strip', 'Age: {name}', { name: found.title }) } : null;
+  strip.tempAnchor = found?.kind === 'period' ? { at: found.start, label: interpolate('Age: {name}', { name: found.title }) } : null;
   strip.restyle();
   if (found && app.session) {
     details.show(app.session.doc, found, app.session.store, focusPanel);
@@ -140,9 +140,6 @@ export function setupReading(): void {
     // Refreshed in place: an edit elsewhere must not pull the strip to this item.
     if (item(id)) select(id, false, false);
     else select(null);
-  });
-  on('language', () => {
-    if (details.current) select(details.current, false, false);
   });
   byId('search-button').addEventListener('click', () => (searchBar.open ? searchBar.close() : searchBar.show()));
   document.addEventListener('keydown', onKey);

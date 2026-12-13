@@ -18,7 +18,7 @@
  */
 
 import { endDay, endOf, isNow, isValidWhen, midOf, startOf, todayDay, YEAR_DAYS, type End, type When } from './dates';
-import { t } from './i18n';
+import { interpolate } from './text';
 import { isUnit, type ScaleSpec } from './scale';
 
 const FORMAT = 'timeline';
@@ -170,7 +170,7 @@ export interface Author {
 export interface Doc {
   format: typeof FORMAT;
   version: number;
-  /** The language every text in the file is written in: "en", "ru", "pt-BR". */
+  /** The language metadata for its text, preserved as written. */
   lang: string;
   meta: Meta;
   title: string;
@@ -283,17 +283,17 @@ const readEnd = (v: unknown): End | null => (isObject(v) && v.now === true ? { n
 const readColor = (v: unknown): string | null => (isString(v) && COLOR_PATTERN.test(v) ? normalColor(v) : null);
 
 export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
-  if (!isObject(json)) throw new ModelError(t('model', 'This is not a timeline: timeline.json holds no object'));
-  if (json.format !== FORMAT) throw new ModelError(t('model', 'This is not a timeline: the format is not "timeline"'));
+  if (!isObject(json)) throw new ModelError(interpolate('This is not a timeline: timeline.json holds no object'));
+  if (json.format !== FORMAT) throw new ModelError(interpolate('This is not a timeline: the format is not "timeline"'));
   const warnings: Warning[] = [];
   const warn = (path: string, code: Warning['code'], text: string) => warnings.push({ path, code, text });
-  const dropped = (path: string) => warn(path, 'field-dropped', t('model', '{path}: not understood, left out', { path }));
+  const dropped = (path: string) => warn(path, 'field-dropped', interpolate('{path}: not understood, left out', { path }));
 
   let version = VERSION;
   if (Number.isInteger(json.version) && (json.version as number) >= 1) version = json.version as number;
   else dropped('version');
   if (version > VERSION) {
-    warn('version', 'newer-version', t('model', 'Made by a newer version of Timeline (format {version}): what this version does not know is kept but not shown', { version }));
+    warn('version', 'newer-version', interpolate('Made by a newer version of Timeline (format {version}): what this version does not know is kept but not shown', { version }));
   }
 
   // meta
@@ -374,7 +374,7 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
   }
   // Every file of the time wrote both lists, mostly empty: only one that had some says so.
   if (RETIRED.doc.some((key) => Array.isArray(json[key]) ? (json[key] as unknown[]).length > 0 : json[key] !== undefined)) {
-    warn('categories', 'fixed', t('model', 'Categories and tracks are no longer used: each item keeps its category’s colour as its own'));
+    warn('categories', 'fixed', interpolate('Categories and tracks are no longer used: each item keeps its category’s colour as its own'));
   }
 
   /** A picture's or the music's credit: the same fields, the same warnings. */
@@ -429,15 +429,15 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
   if (json.items !== undefined && !Array.isArray(json.items)) dropped('items');
   (Array.isArray(json.items) ? json.items : []).forEach((value: unknown, i: number) => {
     const path = `items[${i}]`;
-    const skip = (why: string) => warn(path, 'item-skipped', t('model', '{path} skipped: {why}', { path, why }));
-    if (!isObject(value)) return skip(t('model', 'not an object'));
+    const skip = (why: string) => warn(path, 'item-skipped', interpolate('{path} skipped: {why}', { path, why }));
+    if (!isObject(value)) return skip(interpolate('not an object'));
     const id = value.id;
-    if (!isString(id) || !ID_PATTERN.test(id)) return skip(t('model', 'no valid id'));
-    if (itemIds.has(id)) return warn(path, 'duplicate-id', t('model', '{path}: a second "{id}", left out', { path, id }));
+    if (!isString(id) || !ID_PATTERN.test(id)) return skip(interpolate('no valid id'));
+    if (itemIds.has(id)) return warn(path, 'duplicate-id', interpolate('{path}: a second "{id}", left out', { path, id }));
     const kind = value.kind;
-    if (kind !== 'event' && kind !== 'period' && kind !== 'era') return skip(t('model', 'unknown kind'));
+    if (kind !== 'event' && kind !== 'period' && kind !== 'era') return skip(interpolate('unknown kind'));
     const start = readWhen(value.start);
-    if (!start) return skip(t('model', 'no valid start date'));
+    if (!start) return skip(interpolate('no valid start date'));
     const title = asText(value.title);
     const item: Item = { id, kind, start, title: title ?? id };
     if (!title) dropped(`${path}.title`);
@@ -446,13 +446,13 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
       if (value.end !== undefined) dropped(`${path}.end`);
     } else {
       let end = readEnd(value.end);
-      if (!end) return skip(kind === 'era' ? t('model', 'an era needs an end date') : t('model', 'a period needs an end date'));
+      if (!end) return skip(kind === 'era' ? interpolate('an era needs an end date') : interpolate('a period needs an end date'));
       if (!isNow(end) && endDay(end) <= startOf(start)) {
         // Written the wrong way round: the dates are kept, swapped.
         const swapped = end;
         end = item.start;
         item.start = swapped;
-        warn(`${path}.end`, 'fixed', t('model', '{path}: the end came before the start; swapped', { path: `${path}.end` }));
+        warn(`${path}.end`, 'fixed', interpolate('{path}: the end came before the start; swapped', { path: `${path}.end` }));
       }
       item.end = end;
     }
@@ -487,7 +487,7 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
     }
     if (value.image !== undefined) {
       if (isString(value.image) && doc.images[value.image]) item.image = value.image;
-      else warn(`${path}.image`, 'image-missing', t('model', '{path}: the image is not in the file', { path: `${path}.image` }));
+      else warn(`${path}.image`, 'image-missing', interpolate('{path}: the image is not in the file', { path: `${path}.image` }));
     }
     if (value.gallery !== undefined) {
       if (Array.isArray(value.gallery)) {
@@ -495,7 +495,7 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
         value.gallery.forEach((hash: unknown, j: number) => {
           if (isString(hash) && doc.images[hash]) {
             if (hash !== item.image && !gallery.includes(hash)) gallery.push(hash);
-          } else warn(`${path}.gallery[${j}]`, 'image-missing', t('model', '{path}: the image is not in the file', { path: `${path}.gallery[${j}]` }));
+          } else warn(`${path}.gallery[${j}]`, 'image-missing', interpolate('{path}: the image is not in the file', { path: `${path}.gallery[${j}]` }));
         });
         // A gallery whose first picture went missing still has a picture on its card.
         if (!item.image && gallery.length) item.image = gallery.shift();
@@ -529,7 +529,7 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
 
   if (json.cover !== undefined) {
     if (isString(json.cover) && doc.images[json.cover]) doc.cover = json.cover;
-    else warn('cover', 'image-missing', t('model', '{path}: the image is not in the file', { path: 'cover' }));
+    else warn('cover', 'image-missing', interpolate('{path}: the image is not in the file', { path: 'cover' }));
   }
 
   if (json.anchor !== undefined) {
@@ -620,7 +620,7 @@ export function parseDoc(json: unknown): { doc: Doc; warnings: Warning[] } {
 export function missingImages(doc: Doc, has: (hash: string, info: ImageInfo) => boolean): Warning[] {
   return Object.entries(doc.images)
     .filter(([hash, info]) => !has(hash, info))
-    .map(([hash]) => ({ path: `images.${hash}`, code: 'image-missing' as const, text: t('model', '{path}: the image is not in the file', { path: `images.${hash}` }) }));
+    .map(([hash]) => ({ path: `images.${hash}`, code: 'image-missing' as const, text: interpolate('{path}: the image is not in the file', { path: `images.${hash}` }) }));
 }
 
 /* ------------------------------------------------------------------ *
