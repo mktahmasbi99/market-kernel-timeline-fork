@@ -59,17 +59,18 @@ export class TimelineService {
     return { id: idOf(row), title: doc.title, revision, doc, warnings };
   }
 
-  async create(document: Record<string, unknown>, attachments: AttachmentInput[], caller: string): Promise<{ id: string; revision: string }> {
+  async create(document: Record<string, unknown>, attachments: AttachmentInput[], caller: string): Promise<{ id: string; revision: string; imageMetadataConflicts: Array<{ imageId: string; field: string }> }> {
     if (this.scopeMode !== 'all') throw new Error('Creating timelines is disabled while MCP is scoped to a disposable timeline.');
-    const bytes = await buildArchive(document, undefined, attachments);
+    const conflicts: Array<{ imageId: string; field: string }> = [];
+    const bytes = await buildArchive(document, undefined, attachments, conflicts);
     await this.recordAudit({ operation: 'create', id: 'pending', caller, revision: 'new', outcome: 'requested' });
-    const result = await this.api.create(bytes);
+    const result = await checkedWrite(() => this.api.create(bytes));
     const id = idOf(result);
     await this.recordAudit({ operation: 'create', id, caller, revision: result.revision, outcome: 'success' });
-    return { id, revision: result.revision };
+    return { id, revision: result.revision, imageMetadataConflicts: conflicts };
   }
 
-  async apply(input: ApplyChangesInput, caller: string): Promise<{ id: string; revision: string; backupId: string; summary: string }> {
+  async apply(input: ApplyChangesInput, caller: string): Promise<{ id: string; revision: string; backupId: string; summary: string; imageMetadataConflicts: Array<{ imageId: string; field: string }> }> {
     const row = await this.findRow(input.id);
     const { bytes: current, revision, doc } = await this.readRow(row);
     if (revision !== input.expectedRevision) throw new Error('Revision conflict: read the timeline again before applying changes.');
@@ -96,13 +97,14 @@ export class TimelineService {
         updated.items.splice(index, 1);
       }
     }
-    const next = await buildArchive(updated, current, attachments);
+    const conflicts: Array<{ imageId: string; field: string }> = [];
+    const next = await buildArchive(updated, current, attachments, conflicts);
     const id = idOf(row);
     const backupId = await this.backups.save(id, revision, current);
     await this.recordAudit({ operation: 'edit', id, caller, revision, backupId, outcome: 'requested' });
-    const saved = await this.api.replace(row.name, revision, next);
+    const saved = await checkedWrite(() => this.api.replace(row.name, revision, next));
     await this.recordAudit({ operation: 'edit', id, caller, revision: saved.revision, backupId, outcome: 'success' });
-    return { id, revision: saved.revision, backupId, summary: `${items.length} item change(s), ${Object.keys(settings).length} setting change(s), ${attachments.length} attachment(s).` };
+    return { id, revision: saved.revision, backupId, imageMetadataConflicts: conflicts, summary: `${items.length} item change(s), ${Object.keys(settings).length} setting change(s), ${attachments.length} attachment(s).` };
   }
 
   async delete(id: string, expectedRevision: string, caller: string): Promise<{ id: string; backupId: string }> {
@@ -158,3 +160,11 @@ export class TimelineService {
 }
 
 function idOf(row: Pick<TimelineRow, 'name'>): string { return row.name.replace(/\.timeline$/i, ''); }
+
+async function checkedWrite<T>(write: () => Promise<T>): Promise<T> {
+  try { return await write(); }
+  catch (error) {
+    if (error instanceof Error && error.message.startsWith('Revision conflict:')) throw error;
+    throw new Error('Timeline write outcome is uncertain. Reread the timeline library and current revision before retrying.');
+  }
+}

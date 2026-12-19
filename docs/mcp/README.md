@@ -15,12 +15,20 @@ Cloudflare Access Managed OAuth is an authentication provider at the HTTP edge. 
 - `list_timelines` lists IDs, titles and revisions.
 - `search_timelines` searches titles and event/period text.
 - `read_timeline` returns the validated document and warnings.
-- `create_timeline` creates a new archive and accepts JPEG, PNG or WebP attachments as base64; each image is normalized to WebP.
-- `apply_timeline_changes` changes timeline settings, adds/edits/removes events or periods, and adds images. It requires the exact current revision and saves a verified pre-change archive. Its destructive annotation lets compatible clients apply their own confirmation policy.
+- `create_timeline` creates a new archive and accepts JPEG, PNG or WebP attachments as Base64 or direct public HTTPS URLs; each image is normalized to WebP.
+- `apply_timeline_changes` changes timeline settings, adds/edits/removes events or periods, and adds images from either source. It requires the exact current revision and saves a verified pre-change archive. Its destructive annotation lets compatible clients apply their own confirmation policy.
 - `delete_timeline` removes a whole timeline after checking its exact current revision. It first saves a verified private archive and returns the `backupId`. Its destructive annotation lets compatible clients apply their own confirmation policy.
 - `restore_timeline_backup` restores a named verified backup after checking the current revision; it also saves the current archive before replacing it. If the timeline was deleted, it recreates the archive under a new ID and returns that ID.
 
 There is no MCP tool to delete retained backups. Batch edits are limited to 100 item changes and require a revision read. Archive replacements and deletions use the API's `If-Match` check. Pre-change and pre-delete backups are written, fsynced, read back, hash-checked and parsed before the operation starts. Backup or audit-write failures stop the operation. Destructive annotations let compatible AI clients apply their normal confirmation or permission settings. Annotations are advisory; clients that ignore them may not prompt. The MCP server does not require an extra `confirmItemRemoval` argument. Audit records contain operation, caller email, opaque timeline ID, revision, backup ID and result; they do not contain document text, access assertions or the timeline API token.
+
+## Image attachments
+
+Supply up to ten attachments using exactly one of `dataBase64` or `sourceUrl` per attachment. URL imports require `credit.url` pointing to the public attribution page without query tokens. Include `credit.author` and `credit.license` when known. Use `role: "cover"` without an item ID, or `role: "item"` or `"gallery"` with an existing or newly added `itemId`.
+
+The server downloads direct image responses over public HTTPS on port 443, checking and pinning DNS addresses at every redirect. It permits three redirects, uses a 15-second deadline per image and limits each input to 6,000,000 bytes. The combined Base64-equivalent budget is 10,000,000 characters. The remote host sees the server's public IP. No timeline API credentials are sent to image hosts. Signed download URLs are not stored in the archive.
+
+Images and thumbnails are embedded for offline reopening. Identical normalized images share metadata. Existing populated fields are preserved, missing fields are filled, and `imageMetadataConflicts` reports differing fields. A failed attachment stops the entire batch before publication. After an ambiguous write failure, reread the timeline before retrying.
 
 ## Local development
 

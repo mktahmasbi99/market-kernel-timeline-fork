@@ -2,6 +2,7 @@ import { appendFile, chmod, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { attachmentSchema } from './attachment-schema.js';
 import { BackupStore } from './backups.js';
 import { createAuthenticator } from './auth.js';
 import { TimelineApi } from './timeline-api.js';
@@ -48,11 +49,11 @@ const handler = createMcpHandler(() => {
 
   server.registerTool('create_timeline', {
     title: 'Create timeline',
-    description: 'Create a new timeline from a standard MarketKernel timeline document. No existing archive is changed.',
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    description: 'Create a timeline with optional embedded images from Base64 or direct public HTTPS URLs with attribution.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     inputSchema: {
       document: z.record(z.string(), z.unknown()).describe('Timeline document object using the MarketKernel timeline format.'),
-      attachments: z.array(z.object({ role: z.enum(['cover', 'item', 'gallery']), itemId: z.string().optional(), dataBase64: z.string().max(8_000_000), caption: z.string().max(1000).optional(), credit: z.object({ author: z.string().optional(), source: z.string().optional(), license: z.string().optional(), url: z.string().url().optional() }).optional() })).max(10).optional(),
+      attachments: z.array(attachmentSchema).max(10).optional(),
     },
   }, async ({ document, attachments = [] }, ctx) => {
     const result = await service.create(document, attachments, caller(ctx));
@@ -61,8 +62,8 @@ const handler = createMcpHandler(() => {
 
   server.registerTool('apply_timeline_changes', {
     title: 'Apply timeline changes',
-    description: 'Apply a revision-checked batch of event, period, and timeline setting edits, including item removals. It verifies a persistent pre-change backup before publishing. This tool is annotated destructive for client-side confirmation where supported; the server does not require an extra confirmation argument.',
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    description: 'Apply a revision-checked batch of edits and optional Base64 or attributed public HTTPS image imports, including item removals. It verifies a persistent pre-change backup before publishing. This tool is annotated destructive for client-side confirmation where supported; the server does not require an extra confirmation argument.',
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: {
       id: z.string().min(1).max(100),
       expectedRevision: z.string().min(1).max(100),
@@ -72,7 +73,7 @@ const handler = createMcpHandler(() => {
         z.object({ op: z.literal('edit'), id: z.string().min(1), item: z.record(z.string(), z.unknown()) }),
         z.object({ op: z.literal('remove'), id: z.string().min(1) }),
       ])).max(100).optional(),
-      attachments: z.array(z.object({ role: z.enum(['cover', 'item', 'gallery']), itemId: z.string().optional(), dataBase64: z.string().max(8_000_000), caption: z.string().max(1000).optional(), credit: z.object({ author: z.string().optional(), source: z.string().optional(), license: z.string().optional(), url: z.string().url().optional() }).optional() })).max(10).optional(),
+      attachments: z.array(attachmentSchema).max(10).optional(),
     },
   }, async ({ id, expectedRevision, settings = {}, items = [], attachments = [] }, ctx) => {
     const result = await service.apply({ id, expectedRevision, settings, items, attachments }, caller(ctx));

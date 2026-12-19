@@ -109,3 +109,44 @@ test('restore saves current archive first and restores the selected private back
   assert.deepEqual(await inspectArchive(f.state.bytes), await inspectArchive(original));
   assert.ok((await readdir(join(f.directory, 'backups'))).length >= 2);
 });
+
+test('invalid final image prevents backup and all item writes', async (t) => {
+  const f = await fixture(); t.after(f.dispose);
+  await assert.rejects(() => f.service.apply({
+    id: 'allowed', expectedRevision: 'rev-1', items: [{ op: 'remove', id: 'wright' }],
+    attachments: [{ role: 'cover', dataBase64: 'YWJj' }],
+  }, 'test-client'), /JPEG, PNG, or WebP/);
+  assert.deepEqual(f.operations, []);
+  assert.deepEqual(f.audit, []);
+  await assert.rejects(() => readdir(join(f.directory, 'backups')));
+});
+
+test('creation remains scope restricted and isolated creation embeds images', async (t) => {
+  const limited = await fixture('limited'); t.after(limited.dispose);
+  await assert.rejects(() => limited.service.create({}, [], 'test'), /disabled/);
+  const f = await fixture(); t.after(f.dispose);
+  const { doc } = await inspectArchive(f.state.bytes);
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'blue' } }).png().toBuffer();
+  doc.items = []; doc.images = {}; delete doc.cover;
+  const result = await f.service.create(doc, [{ role: 'cover', dataBase64: png.toString('base64') }], 'test');
+  assert.equal(result.id, 'new');
+  const opened = await inspectArchive(f.state.createdBytes);
+  assert.ok(opened.doc.images[opened.doc.cover]);
+  assert.deepEqual(f.operations, ['create']);
+});
+
+test('a concurrent revision change is not retried', async (t) => {
+  const f = await fixture(); t.after(f.dispose);
+  let attempts = 0;
+  f.service['api'].replace = async () => { attempts++; throw new Error('Revision conflict: read again.'); };
+  await assert.rejects(() => f.service.apply({ id: 'allowed', expectedRevision: 'rev-1', settings: { title: 'Changed' } }, 'test'), /Revision conflict/);
+  assert.equal(attempts, 1);
+  assert.equal(f.audit.length, 1);
+});
+
+test('ambiguous writes require rereading before retry', async (t) => {
+  const f = await fixture(); t.after(f.dispose);
+  f.service['api'].replace = async () => { throw new Error('connection lost'); };
+  await assert.rejects(() => f.service.apply({ id: 'allowed', expectedRevision: 'rev-1' }, 'test'), /outcome is uncertain.*Reread/);
+});
