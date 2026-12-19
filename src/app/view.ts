@@ -16,7 +16,7 @@
  */
 
 import { dateOf, dayOf, endDay, formatDuration, formatRange, formatWhen, formatYear, isNow, midOf, monthName, startOf, todayDay, YEAR_DAYS } from '../core/dates';
-import { language, t, tn } from '../core/i18n';
+import { interpolate, pluralize } from '../core/text';
 import { layoutBars, layoutCards, type CardInput, type Placed } from '../core/layout';
 import { plainText } from '../core/markdown';
 import { colorOf, extentOf, picturesOf, rankOf, spanOf, type CardSize, type Doc, type ImageInfo, type Item } from '../core/model';
@@ -232,7 +232,7 @@ export class Strip {
     // The today label stands to the right of its line: at a strip that ends today it needs room after the end.
     const today = todayDay() + 0.5;
     if (doc && today >= this.extent[0] && today <= this.extent[1] + 1) {
-      const label = t('strip', 'Today').toUpperCase();
+      const label = interpolate('Today').toUpperCase();
       this.reach.push({ day: today, left: 0, right: 4 + textWidth(label, FONT_TODAY) + label.length + 24 });
     }
     // A period too short for its name has it written after its end: that needs room too, at a zoom.
@@ -509,7 +509,7 @@ export class Strip {
     const to = view.center + screen * 1.5;
     this.builtRange = [from, to];
     const today = todayDay();
-    const lang = language();
+    const lang = 'en';
 
     this.sticky.clear();
     this.buildEras(doc, from, to, today);
@@ -820,7 +820,7 @@ export class Strip {
       card.style.setProperty('--card-ink', ink);
       card.style.setProperty('--card-ink-soft', soft);
     } else for (const name of ['--card-bg', '--card-ink', '--card-ink-soft']) card.style.removeProperty(name);
-    card.setAttribute('aria-label', pictures.length > 1 ? `${title}, ${date}, ${tn('strip', '{count} picture', '{count} pictures', pictures.length)}` : `${title}, ${date}`);
+    card.setAttribute('aria-label', pictures.length > 1 ? `${title}, ${date}, ${pluralize('{count} picture', '{count} pictures', pictures.length)}` : `${title}, ${date}`);
     if (card.dataset.key === key) return;
     card.dataset.key = key;
     const parts: Node[] = [];
@@ -893,7 +893,7 @@ export class Strip {
     if (anchor && this.secondRuler) {
       const r = anchorRuler(from, to, px, anchor, temp ? 0 : (doc.anchor?.base ?? 0));
       this.anchorLayer.replaceChildren(...ticks(r));
-      const name = temp?.label ?? (doc.anchor?.label || t('strip', 'Years'));
+      const name = temp?.label ?? (doc.anchor?.label || interpolate('Years'));
       // When no year boundary is on screen, say which year it is.
       const visible = r.major.some((tick) => tick.day >= this.dayAt(0) && tick.day <= this.dayAt(this.view.width));
       const startDay = dayOf(anchor.y, anchor.m ?? 1, anchor.d ?? 1);
@@ -904,7 +904,7 @@ export class Strip {
 
     const marks: HTMLElement[] = [];
     if (today >= from && today <= to) {
-      marks.push(h('div', { class: 'today', style: `left:${this.lx(today + 0.5)}px` }, h('span', { class: 'today-label' }, t('strip', 'Today'))));
+      marks.push(h('div', { class: 'today', style: `left:${this.lx(today + 0.5)}px` }, h('span', { class: 'today-label' }, interpolate('Today'))));
     }
     this.overlayLayer.replaceChildren(...marks);
   }
@@ -940,7 +940,7 @@ export class Strip {
       mark(entry.pointer, id);
     }
     for (const map of [this.dotEls, this.barEls, this.eraEls]) for (const [id, el] of map) mark(el, id);
-    if (this.tempAnchor !== this.builtAnchor) this.buildRulers(doc, ...this.builtRange, todayDay(), language());
+    if (this.tempAnchor !== this.builtAnchor) this.buildRulers(doc, ...this.builtRange, todayDay(), 'en');
   }
 
   /** The element that shows an item now, if any: a card, a dot, a bar or an era. */

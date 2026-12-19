@@ -15,7 +15,7 @@ import { itemChange, type Change } from '../core/commands';
 import { endDay, formatDuration, formatRange, isNow, parseWhen, snapTo, startOf, todayDay, whenText, type End, type When } from '../core/dates';
 import { checkEras, readEras, writeEras, type EraRow } from '../core/eras';
 import { shortId } from '../core/hash';
-import { language, t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { DEFAULT_COLOR, extentOf } from '../core/model';
 import { byId, h, icon } from './dom';
 import { openEditor } from './editor';
@@ -37,7 +37,7 @@ async function openEras(focusId?: string): Promise<void> {
   const session = app.session;
   if (!session) return;
   const doc = session.doc;
-  const lang = language();
+  const lang = 'en';
   const list = readEras(doc.items);
   const rows: Row[] = (list?.rows ?? []).map((era) => ({ era: { ...era }, text: whenText(era.start, lang) }));
   let end: End = list?.end ?? doc.end ?? { now: true };
@@ -54,21 +54,21 @@ async function openEras(focusId?: string): Promise<void> {
   const endMode = h(
     'select',
     { class: 'field-input', id: 'eras-end-mode' },
-    h('option', { value: 'date' }, t('eras', 'On a date')),
-    h('option', { value: 'now' }, t('eras', 'To the present day')),
+    h('option', { value: 'date' }, interpolate('On a date')),
+    h('option', { value: 'now' }, interpolate('To the present day')),
   );
-  const endText = h('input', { class: 'field-input era-date', type: 'text', id: 'eras-end', 'aria-label': t('eras', 'The last era ends'), spellcheck: 'false', autocomplete: 'off' });
+  const endText = h('input', { class: 'field-input era-date', type: 'text', id: 'eras-end', 'aria-label': interpolate('The last era ends'), spellcheck: 'false', autocomplete: 'off' });
   const endMeta = h('p', { class: 'era-meta' });
   endMode.value = isNow(end) ? 'now' : 'date';
   endText.value = isNow(end) ? '' : whenText(end, lang);
   const endField = h(
     'div',
     { class: 'era-end' },
-    h('span', { class: 'field-label' }, t('eras', 'The last era ends')),
+    h('span', { class: 'field-label' }, interpolate('The last era ends')),
     h('div', { class: 'era-end-row' }, endMode, endText),
     endMeta,
   );
-  const empty = h('p', { class: 'era-empty' }, t('eras', 'No eras yet. An era is a coloured band under the axis — the coarse view that still reads when everything else is folded away.'));
+  const empty = h('p', { class: 'era-empty' }, interpolate('No eras yet. An era is a coloured band under the axis — the coarse view that still reads when everything else is folded away.'));
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
 
   /** The end as typed: a date, today, or null when the text is not a date. */
@@ -91,17 +91,17 @@ async function openEras(focusId?: string): Promise<void> {
       let text = '';
       let wrong = false;
       if (!start) {
-        text = t('eras', 'Not a date: write it as 1446 BC, c. 30 AD, Oct 1517 or 1517-10-31.');
+        text = interpolate('Not a date: write it as 1446 BC, c. 30 AD, Oct 1517 or 1517-10-31.');
         wrong = true;
       } else if (problems.some((p) => p.row === i && p.problem === 'order')) {
-        text = t('eras', 'Begins no later than the era above: the list is in time order.');
+        text = interpolate('Begins no later than the era above: the list is in time order.');
         wrong = true;
       } else {
         const last: End | null = i < rows.length - 1 ? (next ? snapTo(startOf(next) - 1, next) : null) : typedEnd;
         // Above a row that begins too early there is no span to show: the mistake is that row's.
         if (last && endDay(last) > startOf(start)) {
           const span = `${formatRange(start, last)} · ${formatDuration(endDay(last) - startOf(start))}`;
-          text = row.era.title ? span : `${t('eras', 'A gap: no era here')} · ${span}`;
+          text = row.era.title ? span : `${interpolate('A gap: no era here')} · ${span}`;
         }
       }
       meta.textContent = text;
@@ -111,7 +111,7 @@ async function openEras(focusId?: string): Promise<void> {
       li.querySelector<HTMLInputElement>('.era-date')!.setAttribute('aria-invalid', String(wrong));
     });
     const endWrong = endMode.value === 'date' && (!typedEnd || problems.some((p) => p.problem === 'end'));
-    endMeta.textContent = !typedEnd ? t('eras', 'Not a date: write it as 1446 BC, c. 30 AD, Oct 1517 or 1517-10-31.') : endWrong ? t('eras', 'The last era ends before it begins.') : '';
+    endMeta.textContent = !typedEnd ? interpolate('Not a date: write it as 1446 BC, c. 30 AD, Oct 1517 or 1517-10-31.') : endWrong ? interpolate('The last era ends before it begins.') : '';
     endMeta.classList.toggle('era-meta--wrong', endWrong);
     endField.classList.toggle('era-end--wrong', endWrong);
     endText.setAttribute('aria-invalid', String(endWrong));
@@ -123,11 +123,11 @@ async function openEras(focusId?: string): Promise<void> {
       type: 'color',
       list: 'era-palette',
       value: row.era.color ?? DEFAULT_COLOR,
-      title: t('eras', 'Colour'),
-      'aria-label': t('eras', 'Colour'),
+      title: interpolate('Colour'),
+      'aria-label': interpolate('Colour'),
     });
     color.addEventListener('input', () => (row.era.color = color.value));
-    const name = h('input', { class: 'field-input era-name', type: 'text', lang: doc.lang, value: row.era.title, placeholder: t('eras', 'No name: a gap'), 'aria-label': t('eras', 'Name') });
+    const name = h('input', { class: 'field-input era-name', type: 'text', lang: doc.lang, value: row.era.title, placeholder: interpolate('No name: a gap'), 'aria-label': interpolate('Name') });
     name.addEventListener('input', () => {
       const was = !!row.era.title;
       row.era.title = name.value.trim();
@@ -136,7 +136,7 @@ async function openEras(focusId?: string): Promise<void> {
       if (row.era.title && !was && !row.era.color) color.value = row.era.color = colorBeside(i);
       refresh();
     });
-    const date = h('input', { class: 'field-input era-date', type: 'text', value: row.text, spellcheck: 'false', autocomplete: 'off', 'aria-label': t('eras', 'Begins') });
+    const date = h('input', { class: 'field-input era-date', type: 'text', value: row.text, spellcheck: 'false', autocomplete: 'off', 'aria-label': interpolate('Begins') });
     date.addEventListener('input', () => {
       row.text = date.value;
       refresh();
@@ -148,13 +148,13 @@ async function openEras(focusId?: string): Promise<void> {
       { class: 'era-row', 'data-id': row.era.id ?? '' },
       color,
       name,
-      h('label', { class: 'era-from' }, h('span', {}, t('eras', 'from')), date),
+      h('label', { class: 'era-from' }, h('span', {}, interpolate('from')), date),
       h(
         'div',
         { class: 'era-actions' },
-        row.era.title ? button(PENCIL, t('eras', 'Text and pictures…'), () => details(row)) : null,
-        button(PLUS, t('eras', 'Split it: a new era in its second half'), () => split(i)),
-        button(CROSS, t('eras', 'Delete: the era above takes its time'), () => remove(i), ' era-action--danger'),
+        row.era.title ? button(PENCIL, interpolate('Text and pictures…'), () => details(row)) : null,
+        button(PLUS, interpolate('Split it: a new era in its second half'), () => split(i)),
+        button(CROSS, interpolate('Delete: the era above takes its time'), () => remove(i), ' era-action--danger'),
       ),
       h('p', { class: 'era-meta' }),
     );
@@ -173,7 +173,7 @@ async function openEras(focusId?: string): Promise<void> {
     return e ? endDay(e) : null;
   };
   const insert = (at: number, start: When) => {
-    rows.splice(at, 0, { era: { id: newId(), title: t('eras', 'New era'), start, color: colorBeside(at) }, text: whenText(start, lang) });
+    rows.splice(at, 0, { era: { id: newId(), title: interpolate('New era'), start, color: colorBeside(at) }, text: whenText(start, lang) });
     render(at);
   };
   const split = (i: number) => {
@@ -220,10 +220,10 @@ async function openEras(focusId?: string): Promise<void> {
   const body = h(
     'div',
     { class: 'editor eras-editor' },
-    h('p', { class: 'field-hint' }, t('eras', 'Eras follow one another: each begins where the one above it ends, so they never overlap. A row without a name is a gap.')),
+    h('p', { class: 'field-hint' }, interpolate('Eras follow one another: each begins where the one above it ends, so they never overlap. A row without a name is a gap.')),
     empty,
     listEl,
-    h('button', { class: 'text-button era-add', type: 'button', onclick: append }, icon(...PLUS), t('eras', 'Add an era at the end')),
+    h('button', { class: 'text-button era-add', type: 'button', onclick: append }, icon(...PLUS), interpolate('Add an era at the end')),
     endField,
     palette,
     error,
@@ -257,16 +257,16 @@ async function openEras(focusId?: string): Promise<void> {
       input?.select();
       return false;
     };
-    const named = (i: number) => rows[i]!.era.title || t('eras', 'A gap');
+    const named = (i: number) => rows[i]!.era.title || interpolate('A gap');
     const starts = rows.map((r) => parseWhen(r.text));
     const typedEnd = readEnd();
     const notDate = starts.findIndex((s) => !s);
-    if (notDate >= 0) return fail(t('eras', '“{title}”: its beginning is not a date yet.', { title: named(notDate) }), notDate);
-    if (rows.length && !typedEnd) return fail(t('eras', 'The end of the last era is not a date yet.'), 'end');
+    if (notDate >= 0) return fail(interpolate('“{title}”: its beginning is not a date yet.', { title: named(notDate) }), notDate);
+    if (rows.length && !typedEnd) return fail(interpolate('The end of the last era is not a date yet.'), 'end');
     const eraList = { rows: rows.map((r, i) => ({ ...r.era, start: starts[i]! })), end: typedEnd ?? { now: true } };
     const [first] = checkEras(eraList);
-    if (first?.problem === 'order') return fail(t('eras', 'The eras are not in time order: “{title}” begins no later than the era above it.', { title: named(first.row) }), first.row);
-    if (first) return fail(t('eras', 'The last era ends before it begins.'), 'end');
+    if (first?.problem === 'order') return fail(interpolate('The eras are not in time order: “{title}” begins no later than the era above it.', { title: named(first.row) }), first.row);
+    if (first) return fail(interpolate('The last era ends before it begins.'), 'end');
     const written = writeEras(eraList, doc.items);
     changes = [];
     for (const era of written) {
@@ -278,11 +278,11 @@ async function openEras(focusId?: string): Promise<void> {
   };
 
   const shown = dialog({
-    title: t('eras', 'Eras'),
+    title: interpolate('Eras'),
     body,
     buttons: [
-      { label: t('ui', 'Cancel'), value: 'cancel' },
-      { label: t('eras', 'Save'), value: 'save', primary: true },
+      { label: interpolate('Cancel'), value: 'cancel' },
+      { label: interpolate('Save'), value: 'save', primary: true },
     ],
     className: 'dialog--editor dialog--eras',
     check,
@@ -297,7 +297,7 @@ async function openEras(focusId?: string): Promise<void> {
   }
   const answer = await shown;
   if (answer !== 'save' || app.session !== session) return;
-  session.history.run({ label: t('eras', 'Change the eras'), changes });
+  session.history.run({ label: interpolate('Change the eras'), changes });
   const open = then && doc.items.find((i) => i.id === then);
   if (open) await openEditor(open);
 }

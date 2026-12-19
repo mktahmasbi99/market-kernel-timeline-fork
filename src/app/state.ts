@@ -21,6 +21,8 @@ export interface Session {
   handle: FileSystemFileHandle | null;
   /** Opened from the shelf: the server's copy is read-only, Save is Save as. */
   remote: boolean;
+  /** Server-backed mounted file and its last confirmed content revision. */
+  serverFile?: { name: string; revision: string };
 }
 
 export const app = {
@@ -46,7 +48,6 @@ type Events = {
   open: string;
   settings: void;
   editing: boolean;
-  language: void;
   /** The start screen is shown: the recent files and the shelf are drawn again. */
   start: void;
   /** "Count years from here" on an item. */

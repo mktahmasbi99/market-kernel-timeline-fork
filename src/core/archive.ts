@@ -5,7 +5,7 @@
  * so the checker reports exactly what a reader would be warned of.
  */
 
-import { t } from './i18n';
+import { interpolate } from './text';
 import { missingImages, parseDoc, type Doc, type Warning } from './model';
 import { openZip, rootPrefix, ZipError, type Source, type ZipArchive } from './zip';
 
@@ -34,7 +34,7 @@ export interface ReadDoc {
 export function mediaWarnings(doc: Doc, has: (path: string) => boolean): Warning[] {
   const warnings = missingImages(doc, (hash, info) => has(`images/${hash}.${info.ext}`));
   if (doc.music && !has(`audio/${doc.music.file}.${doc.music.ext}`)) {
-    warnings.push({ path: 'music', code: 'music-missing', text: t('files', 'The background music is not in the file.') });
+    warnings.push({ path: 'music', code: 'music-missing', text: interpolate('The background music is not in the file.') });
   }
   return warnings;
 }

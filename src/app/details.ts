@@ -9,7 +9,7 @@
  */
 
 import { formatDuration, formatRange, formatSpread, formatWhen, isNow } from '../core/dates';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { parseMarkdown, type Inline } from '../core/markdown';
 import { colorOf, picturesOf, spanOf, type Doc, type Item } from '../core/model';
 import { byId, h } from './dom';
@@ -96,7 +96,7 @@ export class Details {
     if (spread) dateParts.push(spread);
     if (item.end) {
       const [s, e] = spanOf(item);
-      dateParts.push(isNow(item.end) ? t('details', 'to this day') : formatDuration(e - s));
+      dateParts.push(isNow(item.end) ? interpolate('to this day') : formatDuration(e - s));
     }
     parts.push(
       h(
@@ -120,7 +120,7 @@ export class Details {
       );
     }
     const meta: Node[] = [];
-    const kinds = { event: t('details', 'Event'), period: t('details', 'Period'), era: t('details', 'Era') };
+    const kinds = { event: interpolate('Event'), period: interpolate('Period'), era: interpolate('Era') };
     meta.push(h('span', { class: 'chip chip--plain' }, kinds[item.kind]));
     for (const tag of item.tags ?? []) meta.push(h('span', { class: 'chip chip--plain' }, `#${tag}`));
     parts.push(h('div', { class: 'details-meta' }, ...meta));
@@ -130,7 +130,7 @@ export class Details {
     const i = sorted.findIndex((x) => x.id === item.id);
     const prev = sorted[i - 1];
     const next = sorted[i + 1];
-    const nav = h('nav', { class: 'details-nav', 'aria-label': t('details', 'Previous and next') });
+    const nav = h('nav', { class: 'details-nav', 'aria-label': interpolate('Previous and next') });
     nav.append(
       prev ? h('button', { class: 'details-step', type: 'button', onclick: () => this.handlers.show(prev.id) }, h('span', { 'aria-hidden': 'true' }, '← '), prev.title) : h('span'),
       next ? h('button', { class: 'details-step details-step--next', type: 'button', onclick: () => this.handlers.show(next.id) }, next.title, h('span', { 'aria-hidden': 'true' }, ' →')) : h('span'),
@@ -139,9 +139,9 @@ export class Details {
 
     const actions = h('div', { class: 'details-actions' });
     if (this.handlers.editing()) {
-      actions.append(h('button', { class: 'button', type: 'button', onclick: () => this.handlers.edit(item.id) }, t('details', 'Edit')));
+      actions.append(h('button', { class: 'button', type: 'button', onclick: () => this.handlers.edit(item.id) }, interpolate('Edit')));
       if (item.kind === 'period' || item.kind === 'event') {
-        actions.append(h('button', { class: 'text-button', type: 'button', onclick: () => this.handlers.anchor(item.id) }, t('details', 'Count years from here')));
+        actions.append(h('button', { class: 'text-button', type: 'button', onclick: () => this.handlers.anchor(item.id) }, interpolate('Count years from here')));
       }
     }
     if (actions.childElementCount) parts.push(actions);

@@ -13,7 +13,6 @@
  */
 
 import { dayOf, formatYear, monthName, weekday, dateOf, YEAR_DAYS } from './dates';
-import { language } from './i18n';
 
 export interface Tick {
   day: number;
@@ -71,8 +70,8 @@ function hourTicks(from: number, to: number, every: number): Tick[] {
   return ticks;
 }
 
-/** "1 BC | AD 1", "1 до н. э. | 1 г. н. э." */
-export const eraBoundaryLabel = (lang: string = language()): string => `${formatYear(0, lang)} | ${formatYear(1, lang)}`;
+/** "1 BC | AD 1". */
+export const eraBoundaryLabel = (_lang = 'en'): string => `${formatYear(0)} | ${formatYear(1)}`;
 
 function yearTicks(from: number, to: number, k: number, lang: string, labelled: boolean): Tick[] {
   const ticks: Tick[] = [];
@@ -150,7 +149,7 @@ export interface Ruler {
 }
 
 /** Ticks for the days [from, to] at pxPerDay. */
-export function ruler(from: number, to: number, pxPerDay: number, lang: string = language(), minGap = 80): Ruler {
+export function ruler(from: number, to: number, pxPerDay: number, lang = 'en', minGap = 80): Ruler {
   const step = majorStep(pxPerDay, minGap);
   let major = ticksOf(step, from, to, lang, true).filter((tick) => tick.day >= from && tick.day <= to);
   if (step.kind === 'year' && step.n > 1 && from <= 0 && to >= 0) {

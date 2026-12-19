@@ -5,15 +5,16 @@
 
 import { History } from '../core/commands';
 import { dateOf, formatRange, isNow, midOf, todayDay } from '../core/dates';
-import { language, t, tn } from '../core/i18n';
+import { interpolate, pluralize } from '../core/text';
 import { extentOf, parseDoc, serializeDoc, usedImages, type Doc, type Warning } from '../core/model';
 import { pxPerDayOf } from '../core/scale';
 import { blobSource, openZip, rootPrefix } from '../core/zip';
 import { byId, h } from './dom';
-import { deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, sizeText, timelineBlob, type Opened } from './files';
+import { checkServerTitle, deliver, FileError, fileNameFor, pickSaveFile, PICKER_TYPES, readTimeline, saveToHandle, saveToServer, serverSaveAvailable, ServerConflict, sizeText, timelineBlob, type Opened, type ServerSave } from './files';
+import { newDocId } from '../core/templates';
 import { ImageStore } from './images';
 import { applyStyle } from './look';
-import { addRecent, dropDraft, loadDraft, permitted, saveDraft } from './recent';
+import { addRecent, addServerRecent, dropDraft, loadDraft, permitted, removeRecent, saveDraft } from './recent';
 import { recall, remember } from './settings';
 import { app, emit, type Session } from './state';
 import { confirmDialog, dialog, toast } from './ui';
@@ -48,9 +49,9 @@ export function updateTitle(): void {
 const draftKey = (doc: Doc, name: string) => `${doc.meta.id}|${name}`;
 
 /** Opens a file; `handle` lets Save write back into it. */
-export async function openFile(file: File, handle: FileSystemFileHandle | null = null, remote = false): Promise<boolean> {
+export async function openFile(file: File, handle: FileSystemFileHandle | null = null, remote = false, saved?: ServerSave): Promise<boolean> {
   if (app.busy) {
-    toast(t('files', 'Another file is still opening — try again in a moment.'));
+    toast(interpolate('Another file is still opening — try again in a moment.'));
     return false;
   }
   // Read the new file first: one that does not open must not close the one that is open.
@@ -59,22 +60,38 @@ export async function openFile(file: File, handle: FileSystemFileHandle | null =
   try {
     opened = await readTimeline(file);
   } catch (error) {
-    toast(error instanceof FileError ? error.message : t('files', 'The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 8000 });
+    toast(error instanceof FileError ? error.message : interpolate('The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 8000 });
     return false;
   } finally {
     app.busy = false;
   }
+  let renamed = false;
+  if (serverSaveAvailable()) {
+    try {
+      if (!(await checkServerTitle(opened.doc.title, saved?.name))) {
+        const title = await askUniqueTitle(opened.doc.title);
+        if (!title) return false;
+        opened.doc.title = title;
+        opened.doc.meta.id = newDocId(title);
+        renamed = true;
+      }
+    } catch (error) {
+      toast(interpolate('Could not check saved titles: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+      return false;
+    }
+  }
   if (app.session && !(await closeSession())) return false;
   // A bare timeline.json is an author's source: Save makes a .timeline beside it, never writes zip bytes into it.
-  await startSession(opened, opened.archive ? handle : null, remote);
+  await startSession(opened, opened.archive ? handle : null, remote, saved);
+  if (renamed) app.session?.history.markDirty();
   return true;
 }
 
 /** Shows a document that is open now: from a file, or new from a template. */
-export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSystemFileHandle | null = null, remote = false): Promise<void> {
+export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSystemFileHandle | null = null, remote = false, serverFile?: ServerSave): Promise<void> {
   const { doc, warnings, archive, prefix, name, folder } = opened;
   const store = new ImageStore(archive, prefix, (hash) => doc.images[hash]?.ext, folder);
-  const session: Session = { doc, history: new History(doc), store, archive, prefix, name, handle, remote };
+  const session: Session = { doc, history: new History(doc), store, archive, prefix, name, handle, remote, serverFile };
   app.session = session;
   // The file's look before its first frame, not after a draft has been offered.
   applyStyle();
@@ -90,7 +107,7 @@ export async function startSession(opened: Omit<Opened, 'file'>, handle: FileSys
   if (warnings.length) showWarnings(warnings);
   // An exported page is not the editor: it neither joins the recent files nor picks up the editor's drafts.
   if (!app.readOnly) {
-    if (archive || handle) void rememberRecent(session);
+    if (archive || handle) await rememberRecent(session);
     await offerDraft(session);
   }
   emit('opened');
@@ -138,19 +155,19 @@ function showWarnings(warnings: Warning[]): void {
   const newer = warnings.some((w) => w.code === 'newer-version');
   const other = warnings.length - skipped - missing - (newer ? 1 : 0);
   const parts: string[] = [];
-  if (newer) parts.push(t('files', 'made by a newer version'));
-  if (skipped) parts.push(tn('files', '{count} item skipped', '{count} items skipped', skipped));
-  if (missing) parts.push(tn('files', '{count} image missing', '{count} images missing', missing));
-  if (other) parts.push(tn('files', '{count} field left out', '{count} fields left out', other));
+  if (newer) parts.push(interpolate('made by a newer version'));
+  if (skipped) parts.push(pluralize('{count} item skipped', '{count} items skipped', skipped));
+  if (missing) parts.push(pluralize('{count} image missing', '{count} images missing', missing));
+  if (other) parts.push(pluralize('{count} field left out', '{count} fields left out', other));
   toast(parts.join(', '), {
     duration: 12000,
     action: {
-      label: t('files', 'Details'),
+      label: interpolate('Details'),
       run: () =>
         void dialog({
-          title: t('files', 'What could not be read'),
+          title: interpolate('What could not be read'),
           body: h('ul', { class: 'warning-list' }, ...warnings.map((w) => h('li', {}, w.text))),
-          buttons: [{ label: t('ui', 'Close'), value: 'ok', primary: true }],
+          buttons: [{ label: interpolate('Close'), value: 'ok', primary: true }],
         }),
     },
   });
@@ -159,30 +176,29 @@ function showWarnings(warnings: Warning[]): void {
 async function rememberRecent(session: Session): Promise<void> {
   const doc = session.doc;
   const [lo, hi] = extentOf(doc);
-  const cover = doc.cover ? (await session.store.bytes(doc.cover)).thumb ?? undefined : undefined;
   const open = doc.items.some((i) => i.end && 'now' in i.end);
   const span = doc.items.length ? formatRange({ y: dateOf(lo).y }, open ? { now: true } : { y: dateOf(hi - 1).y }) : '';
-  await addRecent({
-    key: draftKey(doc, session.name),
-    name: session.name,
-    title: doc.title,
-    kind: doc.meta.kind,
-    span,
-    items: doc.items.length,
-    opened: Date.now(),
-    handle: session.handle ?? undefined,
-    cover,
-  });
+  if (serverSaveAvailable()) {
+    if (!session.serverFile) return;
+    try {
+      await addServerRecent({ name: session.serverFile.name, title: doc.title, kind: doc.meta.kind, span, items: doc.items.length });
+    } catch (error) {
+      toast(interpolate('Could not sync Recent to the NAS: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error' });
+    }
+    return;
+  }
+  const cover = doc.cover ? (await session.store.bytes(doc.cover)).thumb ?? undefined : undefined;
+  await addRecent({ key: draftKey(doc, session.name), name: session.name, title: doc.title, kind: doc.meta.kind, span, items: doc.items.length, opened: Date.now(), handle: session.handle ?? undefined, cover });
 }
 
 async function offerDraft(session: Session): Promise<void> {
   const draft = await loadDraft(draftKey(session.doc, session.name));
   if (!draft) return;
   const restore = await confirmDialog(
-    t('files', 'Unsaved changes'),
-    t('files', 'Restore unsaved changes to {name} from {when}?', { name: session.name, when: new Date(draft.saved).toLocaleString(language()) }),
-    t('files', 'Restore'),
-    t('files', 'Discard'),
+    interpolate('Unsaved changes'),
+    interpolate('Restore unsaved changes to {name} from {when}?', { name: session.name, when: new Date(draft.saved).toLocaleString('en') }),
+    interpolate('Restore'),
+    interpolate('Discard'),
   );
   if (!restore) {
     await dropDraft(draft.key);
@@ -205,8 +221,26 @@ function stampModified(doc: Doc): void {
   doc.meta.generator = `timeline ${__APP_VERSION__}`;
 }
 
-/** The name a save gives the file: a shelf's copy is named by its id, a timeline.json or a .zip becomes a .timeline. */
+/** The browser fallback's name for a download or local save. */
 const savedName = (session: Session): string => (session.remote ? fileNameFor(session.doc) : session.name.replace(/\.(zip|json)$/i, '.timeline'));
+
+async function askUniqueTitle(suggested: string, except?: string): Promise<string | null> {
+  let duplicate = false;
+  while (true) {
+    const input = h('input', { class: 'field-input', type: 'text', value: suggested, required: true, 'aria-label': interpolate('Title') });
+    const answer = await dialog({
+      title: duplicate ? interpolate('Title already used') : interpolate('Choose a new title'),
+      body: duplicate ? h('div', {}, h('p', {}, interpolate('A timeline with this title already exists. Choose another title.')), input) : input,
+      buttons: [{ label: interpolate('Cancel'), value: 'cancel' }, { label: interpolate('Continue'), value: 'continue', primary: true }],
+      check: (value) => value !== 'continue' || !!input.value.trim(),
+    });
+    if (answer !== 'continue') return null;
+    const title = input.value.trim();
+    if (await checkServerTitle(title, except)) return title;
+    duplicate = true;
+    suggested = title;
+  }
+}
 
 /** Saves into the open file when it can; otherwise asks where (or downloads). */
 export async function save(as = false): Promise<boolean> {
@@ -214,9 +248,18 @@ export async function save(as = false): Promise<boolean> {
   if (!session || app.busy || app.readOnly) return false;
   app.busy = true;
   try {
+    const serverSave = await serverSaveAvailable();
+    // Docker always writes to its mounted folder. Title conflicts are resolved before the write.
+    if (serverSave && !(await checkServerTitle(session.doc.title, session.serverFile?.name))) {
+      const title = await askUniqueTitle(session.doc.title, session.serverFile?.name);
+      if (!title) return false;
+      session.doc.title = title;
+      session.doc.meta.id = newDocId(title);
+      session.history.markDirty();
+    }
     stampModified(session.doc);
-    let handle = as || session.remote ? null : session.handle;
-    if (!handle) {
+    let handle = serverSave || as || session.remote ? null : session.handle;
+    if (!serverSave && !handle) {
       const picked = await pickSaveFile(session.handle?.name ?? savedName(session), PICKER_TYPES);
       if (picked === false) return false;
       handle = picked;
@@ -231,9 +274,28 @@ export async function save(as = false): Promise<boolean> {
       if (image) session.store.added.set(hash, { ext: session.doc.images[hash]!.ext, thumb: thumb ?? image, image });
     }
     let result;
-    if (handle) {
+    const previousServerName = session.serverFile?.name;
+    if (serverSave) {
+      const { blob, result: r } = await timelineBlob(session.doc, session.store, session.archive, session.prefix);
+      result = r;
+      try {
+        session.serverFile = await saveToServer(blob, session.serverFile);
+      } catch (error) {
+        if (!(error instanceof ServerConflict)) throw error;
+        const title = await askUniqueTitle(session.doc.title, session.serverFile?.name);
+        if (!title) return false;
+        session.doc.title = title;
+        session.doc.meta.id = newDocId(title);
+        session.history.markDirty();
+        stampModified(session.doc);
+        const retry = await timelineBlob(session.doc, session.store, session.archive, session.prefix);
+        result = retry.result;
+        session.serverFile = await saveToServer(retry.blob, session.serverFile);
+      }
+      session.name = session.serverFile.name;
+    } else if (handle) {
       if (!(await permitted(handle, true))) {
-        toast(t('files', 'No permission to write the file.'), { kind: 'error' });
+        toast(interpolate('No permission to write the file.'), { kind: 'error' });
         return false;
       }
       result = await saveToHandle(handle, session.doc, session.store, session.archive, session.prefix);
@@ -255,17 +317,20 @@ export async function save(as = false): Promise<boolean> {
     session.history.markSaved();
     await dropDraft(oldDraft);
     await dropDraft(draftKey(session.doc, session.name));
-    void rememberRecent(session);
+    if (previousServerName && previousServerName !== session.serverFile?.name) {
+      await removeRecent(draftKey(session.doc, previousServerName));
+    }
+    await rememberRecent(session);
     const size = sizeText(result.bytes);
     toast(
       result.dropped
-        ? tn('files', 'Saved, {size}; {count} unused image removed', 'Saved, {size}; {count} unused images removed', result.dropped, { size })
-        : t('files', 'Saved, {size}', { size }),
+        ? pluralize('Saved, {size}; {count} unused image removed', 'Saved, {size}; {count} unused images removed', result.dropped, { size })
+        : interpolate('Saved, {size}', { size }),
     );
     emit('saved');
     return true;
   } catch (error) {
-    toast(t('files', 'Could not save: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
+    toast(interpolate('Could not save: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 10000 });
     return false;
   } finally {
     app.busy = false;
@@ -278,12 +343,12 @@ export async function closeSession(): Promise<boolean> {
   if (!session) return true;
   if (session.history.dirty) {
     const choice = await dialog({
-      title: t('files', 'Save changes to {name}?', { name: session.doc.title }),
-      body: t('files', 'Your changes are lost if you do not save them.'),
+      title: interpolate('Save changes to {name}?', { name: session.doc.title }),
+      body: interpolate('Your changes are lost if you do not save them.'),
       buttons: [
-        { label: t('files', 'Cancel'), value: 'cancel' },
-        { label: t('files', 'Don’t save'), value: 'discard', danger: true },
-        { label: t('files', 'Save'), value: 'save', primary: true },
+        { label: interpolate('Cancel'), value: 'cancel' },
+        { label: interpolate('Don’t save'), value: 'discard', danger: true },
+        { label: interpolate('Save'), value: 'save', primary: true },
       ],
     });
     if (choice === 'save') {

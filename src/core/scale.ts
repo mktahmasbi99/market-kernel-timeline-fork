@@ -5,7 +5,7 @@
  */
 
 import { YEAR_DAYS } from './dates';
-import { t, tn } from './i18n';
+import { interpolate, pluralize } from './text';
 
 export type Unit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'season' | 'year' | 'decade' | 'century' | 'millennium';
 
@@ -79,32 +79,32 @@ export const presetsFor = (extentDays: number): ScaleSpec[] => PRESETS.filter((s
 function unitText(unit: Unit, count: number): string {
   switch (unit) {
     case 'minute':
-      return tn('scale', '{count} minute', '{count} minutes', count);
+      return pluralize('{count} minute', '{count} minutes', count);
     case 'hour':
-      return tn('scale', '{count} hour', '{count} hours', count);
+      return pluralize('{count} hour', '{count} hours', count);
     case 'day':
-      return tn('scale', '{count} day', '{count} days', count);
+      return pluralize('{count} day', '{count} days', count);
     case 'week':
-      return tn('scale', '{count} week', '{count} weeks', count);
+      return pluralize('{count} week', '{count} weeks', count);
     case 'month':
-      return tn('scale', '{count} month', '{count} months', count);
+      return pluralize('{count} month', '{count} months', count);
     case 'season':
-      return tn('scale', '{count} season', '{count} seasons', count);
+      return pluralize('{count} season', '{count} seasons', count);
     case 'year':
       // Deep time in millions: "1 million years", not "1,000,000 years".
-      if (count >= 1_000_000) return tn('scale', '{count} million years', '{count} million years', count / 1_000_000);
-      return tn('scale', '{count} year', '{count} years', count);
+      if (count >= 1_000_000) return pluralize('{count} million years', '{count} million years', count / 1_000_000);
+      return pluralize('{count} year', '{count} years', count);
     case 'decade':
-      return tn('scale', '{count} decade', '{count} decades', count);
+      return pluralize('{count} decade', '{count} decades', count);
     case 'century':
-      return tn('scale', '{count} century', '{count} centuries', count);
+      return pluralize('{count} century', '{count} centuries', count);
     case 'millennium':
-      return tn('scale', '{count} millennium', '{count} millennia', count);
+      return pluralize('{count} millennium', '{count} millennia', count);
   }
 }
 
 /** "1 px = 1 century" */
-export const specText = (spec: ScaleSpec): string => t('scale', '{px} px = {amount}', { px: spec.px, amount: unitText(spec.unit, spec.count) });
+export const specText = (spec: ScaleSpec): string => interpolate('{px} px = {amount}', { px: spec.px, amount: unitText(spec.unit, spec.count) });
 
 const round2 = (x: number): number => {
   if (x === 0) return 0;

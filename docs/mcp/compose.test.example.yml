@@ -1,0 +1,35 @@
+services:
+  timeline-mcp-test:
+    build:
+      context: ../..
+      dockerfile: mcp/Dockerfile
+    image: marketkernel-timelines-mcp:dev
+    command: [node, /app/mcp/dist/test-server.js]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    environment:
+      PORT: "8080"
+      HOST: 0.0.0.0
+      MCP_ALLOWED_HOST: timeline-mcp.mosvault.online
+      MCP_ALLOWED_ORIGINS: https://timeline-mcp.mosvault.online,http://localhost,http://127.0.0.1
+      ACCESS_ISSUER: https://REPLACE_WITH_ZERO_TRUST_TEAM.cloudflareaccess.com
+      ACCESS_AUDIENCE: REPLACE_WITH_MCP_ACCESS_APP_AUD
+      ACCESS_ALLOWED_EMAIL: REPLACE_WITH_OWNER_EMAIL
+    networks:
+      - cloudflare-tunnel
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  cloudflare-tunnel:
+    external: true
+    name: cloudflare-tunnel_default

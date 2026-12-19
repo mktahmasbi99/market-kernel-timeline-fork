@@ -7,7 +7,7 @@
 
 export interface LibraryEntry {
   id: string;
-  /** The chronology this file is one language of: one key for all its language files. */
+  /** A chronology key used to group shelf entries. */
   group: string;
   lang: string;
   /** Relative to library/, or an https:// address on another site — the same for `cover`. */
@@ -78,19 +78,5 @@ export function indexProblems(index: unknown): { where: string; text: string }[]
   return problems;
 }
 
-/**
- * The shelf's chronologies: a group's language files together, each shown
- * once — in `lang` where there is such a file, else in English, else the
- * first — with the other languages beside it.
- */
-export function shelfGroups(entries: readonly LibraryEntry[], lang: string): { shown: LibraryEntry; others: LibraryEntry[] }[] {
-  const groups = new Map<string, LibraryEntry[]>();
-  for (const entry of entries) {
-    const key = entry.group ?? entry.id;
-    groups.set(key, [...(groups.get(key) ?? []), entry]);
-  }
-  return [...groups.values()].map((files) => {
-    const shown = files.find((f) => f.lang === lang) ?? files.find((f) => f.lang.split('-')[0] === lang) ?? files.find((f) => f.lang === 'en') ?? files[0]!;
-    return { shown, others: files.filter((f) => f !== shown) };
-  });
-}
+/** The English entries shown on the shelf. */
+export const shelfEntries = (entries: readonly LibraryEntry[]): LibraryEntry[] => entries.filter((entry) => entry.lang === 'en');

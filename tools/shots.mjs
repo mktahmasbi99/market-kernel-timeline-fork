@@ -1,9 +1,7 @@
 /**
  * Screenshots of a chronology at the zooms that matter, for the eye:
  *
- *   node tools/shots.mjs FILE.timeline [DIR] [--dark] [--ru] [--phone]
- *
- * --ru switches the interface to Russian.
+ *   node tools/shots.mjs FILE.timeline [DIR] [--dark] [--phone]
  *
  * Views: fit all, a century per 100 px around the kings, a decade around the
  * exile, a week around AD 30 — or pass --at "YEAR:PX_PER_DAY" any number of times.
@@ -18,7 +16,7 @@ import { root } from './load.mjs';
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
 const named = args.find((a) => a.endsWith('.timeline'));
-if (!named) throw new Error('usage: node tools/shots.mjs FILE.timeline [DIR] [--dark] [--ru] [--phone] [--at YEAR:PX_PER_DAY]');
+if (!named) throw new Error('usage: node tools/shots.mjs FILE.timeline [DIR] [--dark] [--phone] [--at YEAR:PX_PER_DAY]');
 const file = resolve(named);
 const dir = args.find((a) => !a.startsWith('--') && !a.endsWith('.timeline') && !/^-?\d+:/.test(a)) ?? join(root, 'shots');
 const ats = args.flatMap((a, i) => (a === '--at' ? [args[i + 1]] : []));
@@ -40,18 +38,16 @@ const views = ats.length
 const chrome = await startChrome();
 try {
   const tab = await chrome.open(pathToFileURL(join(root, 'build', 'timeline.html')).href, 'shots', {
-    script: `try { localStorage.setItem('timeline.settings', JSON.stringify({ language: ${flag('ru') ? "'ru'" : "'en'"} })); } catch {}`,
     setup: async (session) => {
       await chrome.viewport(session, flag('phone') ? { width: 390, height: 844, mobile: true, scale: 2 } : { width: 1440, height: 900 });
       if (flag('dark')) await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, session);
-      if (flag('ru')) await chrome.send('Emulation.setLocaleOverride', { locale: 'ru-RU' }, session).catch(() => undefined);
     },
   });
   await chrome.until(tab, "document.documentElement.dataset.ready === 'true'");
   await chrome.setFiles(tab, '#file-input', [file]);
   await chrome.until(tab, "!!window.timeline?.session && document.querySelectorAll('.era, .card, .bar').length > 0", 15000);
   await mkdir(dir, { recursive: true });
-  const suffix = `${flag('phone') ? '-phone' : ''}${flag('dark') ? '-dark' : ''}${flag('ru') ? '-ru' : ''}`;
+  const suffix = `${flag('phone') ? '-phone' : ''}${flag('dark') ? '-dark' : ''}`;
   for (const view of views) {
     if (view.year === null) await chrome.evaluate(tab, 'timeline.strip.fit(false)');
     else await chrome.evaluate(tab, `timeline.strip.setView({ center: ${(view.year - 1) * YEAR}, pxPerDay: ${view.px}, width: timeline.strip.view.width })`);

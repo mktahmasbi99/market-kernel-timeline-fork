@@ -11,7 +11,7 @@
  * 1446 BC's cell — and never shown more precisely than stored.
  */
 
-import { dateFormat, language, tn } from './i18n';
+import { pluralize } from './text';
 
 export interface When {
   /** Astronomical year: 0 = 1 BC. */
@@ -144,13 +144,10 @@ export function isValidWhen(w: unknown): w is When {
  * ------------------------------------------------------------------ */
 
 const NB = ' ';
+const dateFormat = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => new Intl.DateTimeFormat('en', { timeZone: 'UTC', ...options });
 
-/** `4004 BC`, `AD 30`, `1517`; ru `4004 до н. э.`, `30 г. н. э.`, `1517`. */
-export function formatYear(y: number, lang: string = language()): string {
-  if (lang === 'ru') {
-    if (y <= 0) return `${1 - y}${NB}до${NB}н.${NB}э.`;
-    return y < 1000 ? `${y}${NB}г.${NB}н.${NB}э.` : String(y);
-  }
+/** `4004 BC`, `AD 30`, `1517`. */
+export function formatYear(y: number, _lang = 'en'): string {
   if (y <= 0) return `${1 - y}${NB}BC`;
   return y < 1000 ? `AD${NB}${y}` : String(y);
 }
@@ -158,24 +155,24 @@ export function formatYear(y: number, lang: string = language()): string {
 /** Month names made: every tick of a month or a day on the ruler asks for one. */
 const shortMonths = new Map<string, string>();
 
-/** The short month name: alone (`Apr`, `апр.`) or after a day (`14 мая`, genitive in Russian). */
-export function monthName(m: number, lang: string = language(), withDay = false): string {
-  const key = `${lang}|${m}|${withDay}`;
+/** The English short month name, alone or after a day. */
+export function monthName(m: number, _lang = 'en', withDay = false): string {
+  const key = `en|${m}|${withDay}`;
   let name = shortMonths.get(key);
   if (name === undefined) {
     const date = new Date(Date.UTC(2001, m - 1, 15));
     name = withDay
-      ? (dateFormat({ day: 'numeric', month: 'short' }, lang).formatToParts(date).find((part) => part.type === 'month')?.value ?? String(m))
-      : dateFormat({ month: 'short' }, lang).format(date);
+      ? (dateFormat({ day: 'numeric', month: 'short' }).formatToParts(date).find((part) => part.type === 'month')?.value ?? String(m))
+      : dateFormat({ month: 'short' }).format(date);
     shortMonths.set(key, name);
   }
   return name;
 }
 
-const approxMark = (lang: string) => (lang === 'ru' ? `ок.${NB}` : `c.${NB}`);
+const approxMark = (_lang = 'en') => `c.${NB}`;
 
 /** The date as precise as it is stored: `c. 1446 BC`, `Oct 1517`, `14 Apr AD 30`. */
-export function formatWhen(w: When, lang: string = language()): string {
+export function formatWhen(w: When, lang = 'en'): string {
   let text = formatYear(w.y, lang);
   if (w.m !== undefined) {
     text = w.d !== undefined ? `${w.d}${NB}${monthName(w.m, lang, true)}${NB}${text}` : `${monthName(w.m, lang)}${NB}${text}`;
@@ -184,22 +181,22 @@ export function formatWhen(w: When, lang: string = language()): string {
 }
 
 /** The date as text to edit, which `parseWhen` reads back: `c. 4174 BC ± 250`, `14 Apr AD 30`. */
-export function whenText(w: When, lang: string = language()): string {
+export function whenText(w: When, lang = 'en'): string {
   return `${formatWhen(w, lang)}${w.spread ? ` ± ${w.spread}` : ''}`.replace(/\u00a0/g, ' ');
 }
 
 /** `± 100 years` for a date with a spread, else empty. */
-export function formatSpread(w: When, lang: string = language()): string {
-  return w.spread ? `±${NB}${tn('dates', '{count} year', '{count} years', w.spread)}` : '';
+export function formatSpread(w: When, _lang = 'en'): string {
+  return w.spread ? `±${NB}${pluralize('{count} year', '{count} years', w.spread)}` : '';
 }
 
 /**
  * A period: `1010–970 BC`, `1914–1918`, `5 BC – AD 30`, `1517 – present`.
  * Two year-only dates on the same side of the era share its mark.
  */
-export function formatRange(start: When, end: End | undefined, lang: string = language()): string {
+export function formatRange(start: When, end: End | undefined, lang = 'en'): string {
   if (!end) return formatWhen(start, lang);
-  if (isNow(end)) return `${formatWhen(start, lang)} – ${lang === 'ru' ? 'н. вр.' : 'present'}`;
+  if (isNow(end)) return `${formatWhen(start, lang)} – present`;
   const yearsOnly = start.m === undefined && end.m === undefined && !!start.approx === !!end.approx;
   if (yearsOnly && start.y === end.y) return formatWhen(start, lang);
   if (yearsOnly) {
@@ -207,7 +204,7 @@ export function formatRange(start: When, end: End | undefined, lang: string = la
     if (start.y <= 0 && end.y <= 0) return `${mark}${1 - start.y}–${formatYear(end.y, lang)}`;
     if (start.y >= 1000) return `${mark}${start.y}–${end.y}`;
     if (start.y > 0 && end.y > 0) {
-      return lang === 'ru' ? `${mark}${start.y}–${end.y}${NB}гг.${NB}н.${NB}э.` : `${mark}AD${NB}${start.y}–${end.y}`;
+      return `${mark}AD${NB}${start.y}–${end.y}`;
     }
   }
   return `${formatWhen(start, lang)} – ${formatWhen(end, lang)}`;
@@ -216,57 +213,55 @@ export function formatRange(start: When, end: End | undefined, lang: string = la
 /** A length of time for the measure tool and the details: `480 years`, `3 months`, `12 days`. */
 export function formatDuration(days: number): string {
   const abs = Math.abs(days);
-  if (abs >= 2 * YEAR_DAYS) return tn('dates', '{count} year', '{count} years', Math.round(abs / YEAR_DAYS));
-  if (abs >= 60) return tn('dates', '{count} month', '{count} months', Math.round(abs / (YEAR_DAYS / 12)));
-  if (abs >= 14) return tn('dates', '{count} week', '{count} weeks', Math.round(abs / 7));
-  return tn('dates', '{count} day', '{count} days', Math.round(abs));
+  if (abs >= 2 * YEAR_DAYS) return pluralize('{count} year', '{count} years', Math.round(abs / YEAR_DAYS));
+  if (abs >= 60) return pluralize('{count} month', '{count} months', Math.round(abs / (YEAR_DAYS / 12)));
+  if (abs >= 14) return pluralize('{count} week', '{count} weeks', Math.round(abs / 7));
+  return pluralize('{count} day', '{count} days', Math.round(abs));
 }
 
 /* ------------------------------------------------------------------ *
  * Parsing — the author's sources write dates as text (Task §4.1)
  * ------------------------------------------------------------------ */
 
-/** Month names in English and Russian — short, long, and as they stand after a day ("мая") — to their numbers. */
+/** English month names, short and long, to their numbers. */
 let monthNames: Map<string, number> | null = null;
 const plainWord = (word: string) => word.toLowerCase().replace(/\.$/, '');
 function monthOf(word: string): number | undefined {
   if (!monthNames) {
     monthNames = new Map();
-    for (const lang of ['en', 'ru']) {
-      for (let m = 1; m <= 12; m++) {
-        const date = new Date(Date.UTC(2001, m - 1, 15));
-        for (const month of ['short', 'long'] as const) {
-          monthNames.set(plainWord(dateFormat({ month }, lang).format(date)), m);
-          const after = dateFormat({ day: 'numeric', month }, lang).formatToParts(date).find((part) => part.type === 'month')?.value;
-          if (after) monthNames.set(plainWord(after), m);
-        }
+    for (let m = 1; m <= 12; m++) {
+      const date = new Date(Date.UTC(2001, m - 1, 15));
+      for (const month of ['short', 'long'] as const) {
+        monthNames.set(plainWord(dateFormat({ month }).format(date)), m);
+        const after = dateFormat({ day: 'numeric', month }).formatToParts(date).find((part) => part.type === 'month')?.value;
+        if (after) monthNames.set(plainWord(after), m);
       }
     }
   }
   return monthNames.get(plainWord(word));
 }
 
-/** A year alone: `2166 BC`, `AD 30`, `30 AD`, `1517`, `-2166` (astronomical), `до н. э.`, `г. н. э.`. */
+/** A year alone: `2166 BC`, `AD 30`, `30 AD`, `1517`, `-2166` (astronomical). */
 function parseYear(s: string): number | null {
   let match: RegExpExecArray | null;
-  if ((match = /^(\d+) ?(BC|BCE|до н\. ?э\.?)$/i.exec(s))) return 1 - Number(match[1]);
-  if ((match = /^(?:AD|CE) ?(\d+)$/i.exec(s) ?? /^(\d+) ?(?:AD|CE|г\. ?н\. ?э\.?|н\. ?э\.?)$/i.exec(s))) return Number(match[1]);
+  if ((match = /^(\d+) ?(BC|BCE)$/i.exec(s))) return 1 - Number(match[1]);
+  if ((match = /^(?:AD|CE) ?(\d+)$/i.exec(s) ?? /^(\d+) ?(?:AD|CE)$/i.exec(s))) return Number(match[1]);
   if ((match = /^-?\d+$/.exec(s))) return Number(match[0]);
   return null;
 }
 
 /**
  * `"2166 BC"`, `"c. 1446 BC"`, `"AD 30"`, `"30 AD"`, `"1517-10-31"`, `"1517-10"`,
- * `"-2166"` (astronomical), `"2518 BC ± 100"`; also `"до н. э."` and «ок.»; and
+ * `"-2166"` (astronomical), `"2518 BC ± 100"`; and
  * with a month by name, as `formatWhen` writes it: `"Oct 1517"`, `"14 Apr AD 30"`,
- * `"14 апр. 30 г. н. э."`. Returns null for anything else, or for a date that
+ * Returns null for anything else, or for a date that
  * does not exist.
  */
 export function parseWhen(source: string): When | null {
   let s = source.trim().replace(/\s+/g, ' ');
   let approx = false;
   let spread: number | undefined;
-  const lead = /^(c\.|ca\.|circa|~|ок\.|около)\s*/i.exec(s);
+  const lead = /^(c\.|ca\.|circa|~)\s*/i.exec(s);
   if (lead) {
     approx = true;
     s = s.slice(lead[0].length);

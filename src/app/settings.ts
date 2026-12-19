@@ -3,13 +3,12 @@
  * read: a missing, unknown or damaged value falls back to its default.
  */
 
-import { isLanguage, LANGUAGES, t, type Language } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { h } from './dom';
 import { field } from './forms';
 import { dialog } from './ui';
 
 export interface Settings {
-  language: 'system' | Language;
   theme: 'system' | 'light' | 'dark';
   /** Write into the open file every 30 s when its handle allows. */
   autosave: boolean;
@@ -23,7 +22,6 @@ export interface Settings {
 }
 
 const DEFAULTS: Readonly<Settings> = {
-  language: 'en',
   theme: 'system',
   autosave: true,
   showMinor: true,
@@ -52,7 +50,6 @@ export function loadSettings(): Settings {
   }
   const bool = (key: keyof Settings) => (typeof raw[key] === 'boolean' ? (raw[key] as boolean) : (DEFAULTS[key] as boolean));
   return {
-    language: raw.language === 'system' || isLanguage(raw.language) ? (raw.language as Settings['language']) : DEFAULTS.language,
     theme: raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system' ? raw.theme : DEFAULTS.theme,
     autosave: bool('autosave'),
     showMinor: bool('showMinor'),
@@ -103,7 +100,7 @@ export interface SettingsSheetOptions {
 }
 
 export async function settingsSheet({ settings, change, extra, readOnly = false }: SettingsSheetOptions): Promise<void> {
-  const select = <K extends 'language' | 'theme'>(key: K, label: string, options: [Settings[K], string][]) => {
+  const select = <K extends 'theme'>(key: K, label: string, options: [Settings[K], string][]) => {
     const el = h('select', { class: 'field-input', id: `setting-${key}` }, ...options.map(([value, text]) => h('option', { value: String(value), selected: settings[key] === value }, text)));
     el.addEventListener('change', () => change({ [key]: el.value } as Partial<Settings>));
     return field(label, el);
@@ -116,21 +113,17 @@ export async function settingsSheet({ settings, change, extra, readOnly = false 
   const body = h(
     'div',
     { class: 'settings' },
-    select('language', t('settings', 'Language'), [
-      ['system', t('settings', 'As in the system')],
-      ...(Object.entries(LANGUAGES) as [Settings['language'], string][]),
+    select('theme', interpolate('Theme'), [
+      ['system', interpolate('As in the system')],
+      ['light', interpolate('Light')],
+      ['dark', interpolate('Dark')],
     ]),
-    select('theme', t('settings', 'Theme'), [
-      ['system', t('settings', 'As in the system')],
-      ['light', t('settings', 'Light')],
-      ['dark', t('settings', 'Dark')],
-    ]),
-    readOnly ? null : toggle('autosave', t('settings', 'Save automatically'), t('settings', 'Every 30 seconds into the open file, when the browser allows it; otherwise a recovery copy is kept.')),
-    toggle('showMinor', t('settings', 'Show small events'), t('settings', 'Events with small cards — the footnotes — when zoomed in.')),
-    toggle('secondRuler', t('settings', 'Show the second ruler'), t('settings', 'Years from the file’s anchor: since a founding, a first flight, a birth.')),
-    toggle('reduceMotion', t('settings', 'Reduce motion'), t('settings', 'Jump instead of gliding; no inertia.')),
-    toggle('music', t('settings', 'Play background music'), t('settings', 'When a timeline has music of its own. The speaker in the toolbar turns it off and on too.')),
+    readOnly ? null : toggle('autosave', interpolate('Save automatically'), interpolate('Every 30 seconds into the open file, when the browser allows it; otherwise a recovery copy is kept.')),
+    toggle('showMinor', interpolate('Show small events'), interpolate('Events with small cards — the footnotes — when zoomed in.')),
+    toggle('secondRuler', interpolate('Show the second ruler'), interpolate('Years from the file’s anchor: since a founding, a first flight, a birth.')),
+    toggle('reduceMotion', interpolate('Reduce motion'), interpolate('Jump instead of gliding; no inertia.')),
+    toggle('music', interpolate('Play background music'), interpolate('When a timeline has music of its own. The speaker in the toolbar turns it off and on too.')),
     extra?.() ?? null,
   );
-  await dialog({ title: t('settings', 'Settings'), body, buttons: [{ label: t('ui', 'Done'), value: 'done', primary: true }], className: 'dialog--settings' });
+  await dialog({ title: interpolate('Settings'), body, buttons: [{ label: interpolate('Done'), value: 'done', primary: true }], className: 'dialog--settings' });
 }

@@ -5,7 +5,7 @@
  */
 
 import { endDay, midOf, startOf } from '../core/dates';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { colorOf, rankOf, type Doc } from '../core/model';
 import { clamp } from '../core/scale';
 import { h } from './dom';
@@ -26,9 +26,8 @@ export class Minimap {
     private readonly strip: Strip,
   ) {
     this.canvas = h('canvas', { class: 'minimap-canvas', 'aria-hidden': 'true' });
-    const label = () => t('minimap', 'Visible range');
+    const label = () => interpolate('Visible range');
     this.frame = h('div', { class: 'minimap-frame', role: 'slider', tabindex: '-1', 'aria-label': label() });
-    on('language', () => this.frame.setAttribute('aria-label', label()));
     root.replaceChildren(this.canvas, this.frame);
     new ResizeObserver(() => {
       this.width = root.clientWidth;

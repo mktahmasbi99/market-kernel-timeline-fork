@@ -30,6 +30,8 @@ if (!existsSync(page)) {
 const work = await mkdtemp(join(tmpdir(), 'timeline-app-'));
 const samplePath = join(work, 'flight.timeline');
 await writeFile(samplePath, await sampleTimeline());
+const deletePath = join(work, 'nas-delete-test.timeline');
+await writeFile(deletePath, await sampleTimeline({ title: 'NAS delete test', meta: { id: 'nas-delete-test' } }));
 const bigPath = join(work, 'big.timeline');
 await writeFile(bigPath, await bigTimeline(1000, 500));
 
@@ -58,10 +60,13 @@ const PICKERS = `(() => {
 })();`;
 
 const openTab = (url) => chrome.open(url, url, {
-  script: PICKERS,
-  setup: (session) => chrome.send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-color-scheme', value: 'light' }],
-  }, session),
+  script: `${PICKERS}\nObject.defineProperty(navigator, 'language', { configurable: true, get: () => 'ru-RU' }); Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['ru-RU', 'ru'] });\ntry { localStorage.setItem('timeline.settings', JSON.stringify({ language: 'ru' })); } catch {}`,
+  setup: async (session) => {
+    await chrome.send('Emulation.setLocaleOverride', { locale: 'ru-RU' }, session).catch(() => undefined);
+    await chrome.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: 'light' }],
+    }, session);
+  },
 });
 
 /** Reads a file from the page's OPFS as bytes. */
@@ -75,7 +80,7 @@ async function opfsBytes(session, name) {
   return new Uint8Array(Buffer.from(b64, 'base64'));
 }
 
-const chrome = await startChrome();
+const chrome = await startChrome(['--lang=ru-RU']);
 const shot = async (session, name) => {
   if (!shotsDir) return;
   await mkdir(shotsDir, { recursive: true });
@@ -125,6 +130,7 @@ try {
   };
   await chrome.viewport(tab, { width: 1280, height: 800 });
   check('the script ran', await chrome.until(tab, "document.documentElement.dataset.ready === 'true'"), true);
+  check('Russian browser locale and saved preference still launch the English interface', await ev(tab, "[document.documentElement.lang, navigator.language, localStorage.getItem('timeline.settings')]") , ['en', 'ru-RU', '{"language":"ru"}']);
   await shot(tab, '01-start');
 
   // Open the sample.
@@ -244,20 +250,11 @@ try {
   const second = await ev(tab, "document.activeElement?.dataset.id ?? null");
   check('Tab focuses items in time order', !!first && !!second && first !== second, true);
 
-  // Settings: Russian.
+  // Settings always use English and have no language selector.
   await chrome.click(tab, '#more');
   await ev(tab, "[...document.querySelectorAll('.menu-item')].find(b => b.textContent.includes('Settings')).click()");
-  check('settings open', await chrome.until(tab, "!!document.querySelector('dialog[open] #setting-language')"), true);
-  await ev(tab, "(() => { const s = document.getElementById('setting-language'); s.value = 'ru'; s.dispatchEvent(new Event('change')); })()");
-  check('the interface switches; the file’s texts stay in the file’s language', await chrome.until(tab, "document.documentElement.lang === 'ru' && document.getElementById('doc-title').textContent === 'A short history of flight' && document.getElementById('doc-title').lang === 'en' && document.querySelector('.cards-layer').lang === 'en'"), true);
+  check('settings have no language selector', await chrome.until(tab, "!!document.querySelector('dialog[open]')") && await ev(tab, "!document.querySelector('dialog[open] #setting-language')"), true);
   await ev(tab, "document.querySelector('dialog[open] .button--primary').click()");
-  await sleep(300);
-  await shot(tab, '07-russian');
-  await chrome.click(tab, '#more');
-  await ev(tab, "[...document.querySelectorAll('.menu-item')].find(b => b.textContent.includes('Настройки')).click()");
-  await chrome.until(tab, "!!document.querySelector('dialog[open] #setting-language')");
-  await ev(tab, "(() => { const s = document.getElementById('setting-language'); s.value = 'en'; s.dispatchEvent(new Event('change')); document.querySelector('dialog[open] .button--primary').click(); })()");
-  check('back to English', await chrome.until(tab, "document.documentElement.lang === 'en'"), true);
 
   // About: last in the menu before Close — the version and where the project lives.
   await chrome.click(tab, '#more');
@@ -606,7 +603,7 @@ try {
   await chrome.until(tab, "!document.getElementById('start').hidden");
   await chrome.click(tab, '#new-timeline');
   await chrome.until(tab, "!!document.querySelector('dialog[open] #timeline-title')");
-  check('a new file is in the interface’s language unless picked otherwise', await ev(tab, "document.getElementById('timeline-lang').value"), 'en');
+  check('timeline settings have no language selector', await ev(tab, "!document.querySelector('#timeline-lang')"), true);
   const pasteImage = (selector, name, color) => `(async () => {
     const c = document.createElement('canvas'); c.width = 640; c.height = 480;
     const g = c.getContext('2d'); g.fillStyle = '${color}'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#345'; g.beginPath(); g.arc(320, 240, 150, 0, 7); g.fill();
@@ -614,11 +611,10 @@ try {
     const data = new DataTransfer(); data.items.add(new File([blob], '${name}', { type: 'image/png' }));
     document.querySelector('${selector}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
   })()`;
-  // Written in Russian from an English interface: the file's language is its own.
+  // Unicode timeline text remains supported while new files use English metadata.
   await ev(tab, `(() => {
     const d = document.querySelector('dialog[open]');
     d.querySelector('#timeline-title').value = 'Anna: жизнь';
-    d.querySelector('#timeline-lang').value = 'ru';
     const s = d.querySelector('#timeline-start'); s.value = 'date'; s.dispatchEvent(new Event('change'));
     const f = d.querySelector('.date-field'); f.querySelector('.date-year').value = '1990'; f.querySelector('.date-month').value = '5'; f.querySelector('.date-month').dispatchEvent(new Event('change')); f.querySelector('.date-day').value = '17';
     const e = d.querySelector('#timeline-end'); e.value = 'now'; e.dispatchEvent(new Event('change'));
@@ -630,15 +626,15 @@ try {
   check('a pasted picture is the cover', await chrome.until(tab, "document.querySelector('dialog[open] .cover-tile-image')?.src.startsWith('blob:')"), true);
   await shot(tab, '17-new-timeline');
   await ev(tab, "document.querySelector('dialog[open] .button--primary').click()");
-  check('the new timeline opens, in the language picked, in edit mode', await chrome.until(tab, "document.getElementById('doc-title').textContent === 'Anna: жизнь' && timeline.session.doc.lang === 'ru' && timeline.editing"), true);
-  check('…from the date to today, with its cover', await ev(tab, "(() => { const d = timeline.session.doc; return [d.start, d.end, !!d.images[d.cover], d.meta.id]; })()"), [{ y: 1990, m: 5, d: 17 }, { now: true }, true, 'anna-zhizn']);
+  check('the new timeline opens, in the language picked, in edit mode', await chrome.until(tab, "document.getElementById('doc-title').textContent === 'Anna: жизнь' && timeline.session.doc.lang === 'en' && timeline.editing"), true);
+  check('…from the date to today, with its cover', await ev(tab, "(() => { const d = timeline.session.doc; return [d.start, d.end, !!d.images[d.cover], d.meta.id]; })()"), [{ y: 1990, m: 5, d: 17 }, { now: true }, true, 'anna']);
   check('…counting the age from the day it begins on the second ruler', await chrome.until(tab, "!document.querySelector('.ruler--anchor').hidden && document.querySelector('.ruler--anchor .ruler-name').textContent.startsWith('Возраст')"), true);
   check('…which the file keeps as its anchor', await ev(tab, 'timeline.session.doc.anchor'), { label: 'Возраст', at: { y: 1990, m: 5, d: 17 } });
   // The paper after today is the strip's own margin: wide enough for the today label, in whatever font the system has.
   check('…at today, at the scale it opens at', await chrome.until(tab, "Math.abs(timeline.strip.view.pxPerDay - 1) < 0.001 && Math.abs(timeline.strip.view.center + timeline.strip.view.width / 2 - timeline.strip.extentDays[1] - timeline.strip.margins(1)[1]) < 1"), true);
   await shot(tab, '10-my-life');
   await key('n', 'KeyN', 78, 'n');
-  check('the editor writes in the file’s language', await chrome.until(tab, "document.querySelector('dialog[open] #edit-title')?.lang === 'ru' && !document.querySelector('dialog[open] .lang-tab')"), true);
+  check('the editor writes in the file’s language', await chrome.until(tab, "document.querySelector('dialog[open] #edit-title')?.lang === 'en' && !document.querySelector('dialog[open] .lang-tab')"), true);
   await ev(tab, "(() => { const t = document.querySelector('dialog[open] #edit-title'); t.value = 'First day at school'; t.dispatchEvent(new Event('input')); })()");
   await ev(tab, pasteImage('dialog[open] .editor', 'school.png', '#c97'));
   check('a pasted picture shows in the editor', await chrome.until(tab, "document.querySelector('dialog[open] img.editor-image')?.src.startsWith('blob:') && !document.querySelector('dialog[open] img.editor-image').hidden"), true);
@@ -651,7 +647,7 @@ try {
   const lifeDoc = core.parseDoc(JSON.parse(await life.text(life.get('timeline.json'))));
   const school = lifeDoc.doc.items.find((i) => i.title === 'First day at school');
   check('the saved life has the picture, both sizes, as WebP', [!!school?.image, life.has(`images/${school?.image}.webp`), life.has(`thumbs/${school?.image}.webp`), lifeDoc.doc.images[school?.image]?.w], [true, true, true, 640]);
-  check('…and validates, in one language', [lifeDoc.warnings, lifeDoc.doc.lang], [[], 'ru']);
+  check('…and validates with English metadata on a new timeline', [lifeDoc.warnings, lifeDoc.doc.lang], [[], 'en']);
   check('…with its cover in the zip', [life.has(`images/${lifeDoc.doc.cover}.webp`), life.has(`thumbs/${lifeDoc.doc.cover}.webp`)], [true, true]);
   await key('e', 'KeyE', 69, 'e');
 
@@ -781,6 +777,57 @@ try {
   await shot(tab, '04-phone-dark');
   await chrome.viewport(tab, { width: 1280, height: 800 });
   await chrome.send('Emulation.setEmulatedMedia', { features: [] }, tab);
+
+  // The self-hosted editor deletes only its open NAS file, with an explicit typed confirmation.
+  const nasTab = await openTab(`${origin}/timeline.html`);
+  await chrome.until(nasTab, "document.documentElement.dataset.ready === 'true'");
+  await ev(nasTab, `(() => {
+    document.head.append(Object.assign(document.createElement('meta'), { name: 'timeline-save-api', content: '1' }));
+    window.__deletedTimeline = null;
+    window.__removedRecent = null;
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      const method = init.method ?? 'GET';
+      if (url.pathname === '/api/save/check') return new Response(JSON.stringify({ available: true }), { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/timelines' && method === 'GET') return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/recent' && method === 'GET') return new Response(JSON.stringify({ initialized: true, items: [] }), { headers: { 'Content-Type': 'application/json' } });
+      if (url.pathname === '/api/timelines/nas-delete-test.timeline' && method === 'DELETE') {
+        window.__deletedTimeline = url.pathname;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === '/api/recent/nas-delete-test.timeline' && method === 'DELETE') {
+        window.__removedRecent = url.pathname;
+        return new Response(null, { status: 204 });
+      }
+      return originalFetch(input, init);
+    };
+  })()`);
+  await chrome.click(nasTab, '#start-settings');
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open]')");
+  check('Settings no longer offers manage saved timelines', await ev(nasTab, "!document.querySelector('dialog[open]')?.textContent.includes('Manage saved timelines')"), true);
+  await ev(nasTab, "document.querySelector('dialog[open] .button--primary').click()");
+  await openViaInput(nasTab, deletePath);
+  check('NAS delete fixture opens cleanly', await chrome.until(nasTab, "timeline.session?.doc.title === 'NAS delete test'"), true);
+  await ev(nasTab, "timeline.session.serverFile = { name: 'nas-delete-test.timeline', revision: 'test-revision' }");
+  await chrome.click(nasTab, '#more');
+  check('Delete is last in the open saved timeline menu', await ev(nasTab, "[...document.querySelectorAll('.menu-item')].slice(-2).map(b => b.textContent.trim())"), ['Close', 'Delete timeline']);
+  await ev(nasTab, "[...document.querySelectorAll('.menu-item')].at(-1).click()");
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open] input[aria-label=\"Type DELETE to confirm\"]')");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); const i = d.querySelector('input'); i.value = 'delete'; i.dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  check('wrong confirmation text keeps the dialog open with an error', await chrome.until(nasTab, "!!document.querySelector('dialog[open] [role=status]')?.textContent"), true);
+  await ev(nasTab, "timeline.session.history.markDirty()");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); const i = d.querySelector('input'); i.value = 'DELETE'; i.dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  await chrome.until(nasTab, "document.querySelector('dialog[open]')?.textContent.includes('Save changes to NAS delete test?')");
+  await ev(nasTab, "document.querySelector('dialog[open] button[value=cancel]').click()");
+  check('canceling the unsaved-changes prompt leaves the timeline open and undeleted', await ev(nasTab, "timeline.session?.serverFile?.name === 'nas-delete-test.timeline' && window.__deletedTimeline === null"), true);
+  await chrome.click(nasTab, '#more');
+  await ev(nasTab, "[...document.querySelectorAll('.menu-item')].at(-1).click()");
+  await chrome.until(nasTab, "!!document.querySelector('dialog[open] input[aria-label=\"Type DELETE to confirm\"]')");
+  await ev(nasTab, "(() => { const d = document.querySelector('dialog[open]'); d.querySelector('input').value = 'DELETE'; d.querySelector('input').dispatchEvent(new Event('input', { bubbles: true })); d.querySelector('button[value=delete]').click(); })()");
+  await chrome.until(nasTab, "document.querySelector('dialog[open]')?.textContent.includes('Save changes to NAS delete test?')");
+  await ev(nasTab, "document.querySelector('dialog[open] button[value=discard]').click()");
+  check('typed confirmation deletes only the active NAS timeline and clears its shared Recent entry', await chrome.until(nasTab, "window.__deletedTimeline === '/api/timelines/nas-delete-test.timeline' && window.__removedRecent === '/api/recent/nas-delete-test.timeline' && !document.querySelector('dialog[open]') && document.getElementById('start').hidden === false"), true);
 
   check('no errors in the page', chrome.errors, []);
 } finally {

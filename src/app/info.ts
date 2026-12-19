@@ -7,7 +7,7 @@
  */
 
 import { formatWhen } from '../core/dates';
-import { t } from '../core/i18n';
+import { interpolate } from '../core/text';
 import { isSafeUrl, type Doc } from '../core/model';
 import { byId, h } from './dom';
 import { app } from './state';
@@ -30,10 +30,10 @@ const link = (href: string, text: string): HTMLAnchorElement => h('a', { href, t
 function rows(doc: Doc): [string, Node | string | null][] {
   const { name, contact, url } = doc.author ?? {};
   return [
-    [t('info', 'Author'), name ?? null],
-    [t('info', 'Contact'), contact ? (EMAIL.test(contact) ? link(`mailto:${contact}`, contact) : contact) : null],
-    [t('info', 'Website'), url && isSafeUrl(url) ? link(url, url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) : (url ?? null)],
-    [t('info', 'Created'), doc.meta.created ? createdText(doc.meta.created) : null],
+    [interpolate('Author'), name ?? null],
+    [interpolate('Contact'), contact ? (EMAIL.test(contact) ? link(`mailto:${contact}`, contact) : contact) : null],
+    [interpolate('Website'), url && isSafeUrl(url) ? link(url, url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')) : (url ?? null)],
+    [interpolate('Created'), doc.meta.created ? createdText(doc.meta.created) : null],
   ];
 }
 
@@ -42,12 +42,12 @@ function showInfo(): void {
   if (!doc) return;
   const list = h('dl', { class: 'doc-info' });
   for (const [label, value] of rows(doc)) {
-    list.append(h('dt', {}, label), value === null ? h('dd', { class: 'doc-info-none' }, t('info', 'Not specified')) : h('dd', { lang: doc.lang }, value));
+    list.append(h('dt', {}, label), value === null ? h('dd', { class: 'doc-info-none' }, interpolate('Not specified')) : h('dd', { lang: doc.lang }, value));
   }
   void dialog({
-    title: t('info', 'About this timeline'),
+    title: interpolate('About this timeline'),
     body: h('div', {}, h('p', { class: 'dialog-text doc-info-title', lang: doc.lang }, doc.title), list),
-    buttons: [{ label: t('ui', 'Close'), value: 'ok', primary: true }],
+    buttons: [{ label: interpolate('Close'), value: 'ok', primary: true }],
   });
 }
 

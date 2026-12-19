@@ -9,10 +9,10 @@
 
 // First: it keeps the page as it was loaded, before any other module runs.
 import { PAGE_SOURCE } from './source';
-import { detectLanguage, setLanguage, t, tn, translatePage } from '../core/i18n';
+import { interpolate, pluralize } from '../core/text';
 import { describeScale, nearestPreset, presetsFor, pxPerDayOf, specText, stepPreset, type ScaleSpec } from '../core/scale';
 import { byId, h, isMac, isTyping } from './dom';
-import { FileError, openPicker, PICKER_TYPES } from './files';
+import { deleteServerTimeline, FileError, listServerTimelines, openFromServer, openPicker, PICKER_TYPES, readTimeline, serverSaveAvailable, type SavedTimeline } from './files';
 import { Minimap } from './minimap';
 import { setupEditing } from './editing';
 import { setupEras } from './eras';
@@ -24,15 +24,15 @@ import { newTimeline, setupProperties } from './properties';
 import { setupReading } from './reading';
 import { renderShelf } from './shelf';
 import { applyUpdate, canUpdate, checkForUpdate, isPwa, justUpdated, startUpdates, updateState, type UpdateState } from './update';
-import { listRecent, permitted, removeRecent, type RecentFile } from './recent';
-import { closeSession, openFile, rememberPosition, save, showStart, startSession, updateTitle } from './session';
+import { listRecent, listServerRecent, permitted, removeRecent, removeServerRecent, savedRecent, searchSavedTimelines, type RecentFile } from './recent';
+import { closeSession, openFile, rememberPosition, save, showStart, startSession } from './session';
 import { saveSettings, settingsSheet, type Settings } from './settings';
 import { app, emit, on } from './state';
 import { dialog, menu, toast, type MenuItem } from './ui';
 import { Strip } from './view';
 
 /* ------------------------------------------------------------------ *
- * Settings: language and theme
+ * Settings: theme
  * ------------------------------------------------------------------ */
 
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
@@ -46,23 +46,11 @@ export function applyTheme(): void {
 }
 darkQuery.addEventListener('change', applyTheme);
 
-export function applyLanguage(): void {
-  setLanguage(app.settings.language === 'system' ? detectLanguage() : app.settings.language);
-  translatePage();
-  if (app.session) {
-    updateTitle();
-    app.strip.changed();
-    updateScaleLabel();
-  }
-  emit('language');
-}
-
 export function updateSettings(change: Partial<Settings>): void {
   app.settings = { ...app.settings, ...change };
   saveSettings(app.settings);
   if ('theme' in change) applyTheme();
   if ('music' in change) void syncMusic();
-  if ('language' in change) applyLanguage();
   const strip = app.strip;
   strip.showMinor = app.settings.showMinor;
   strip.secondRuler = app.settings.secondRuler;
@@ -102,19 +90,180 @@ async function renderRecent(): Promise<void> {
   byId('recent').hidden = list.length === 0;
 }
 
+function refreshRecentView(): void {
+  if (serverSaveAvailable()) void renderSavedTimelines();
+  else void renderRecent();
+}
+
+async function renderSavedTimelines(): Promise<void> {
+  const section = byId('saved-timelines');
+  if (!serverSaveAvailable()) {
+    section.hidden = true;
+    byId('saved-timelines-list').replaceChildren();
+    return;
+  }
+  try {
+    const files = await listServerTimelines();
+    savedFiles = files;
+    try {
+      renderSharedRecent(await listServerRecent(files), files);
+    } catch (error) {
+      byId('recent-list').replaceChildren(
+        h('p', { class: 'saved-list-error', role: 'status' }, interpolate('Could not load shared Recent: {error}', { error: String((error as Error).message ?? error) })),
+        h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, interpolate('Retry')),
+      );
+      byId('recent').hidden = false;
+    }
+    renderSavedLibrary();
+    section.hidden = false;
+  } catch (error) {
+    savedFiles = [];
+    section.hidden = false;
+    byId('recent').hidden = true;
+    byId('recent-list').replaceChildren();
+    byId('saved-timelines-list').replaceChildren(
+      h('p', { class: 'saved-list-error', role: 'status' }, interpolate('Could not load saved timelines: {error}', { error: String((error as Error).message ?? error) })),
+      h('button', { class: 'button', type: 'button', onclick: () => void renderSavedTimelines() }, interpolate('Retry')),
+    );
+  }
+}
+
+function renderSharedRecent(recent: RecentFile[], files = savedFiles): void {
+  const recentFiles = savedRecent(files, recent);
+  const covers = new Map(files.map((file) => [file.name, timelineCoverUrl(file)]));
+  byId('recent-list').replaceChildren(...recentFiles.map((file) => coverCard(file, covers.get(file.name) ?? '')));
+  byId('recent').hidden = recentFiles.length === 0;
+}
+
+async function refreshSharedRecent(): Promise<void> {
+  if (!serverSaveAvailable() || byId('start').hidden || document.hidden) return;
+  try {
+    renderSharedRecent(await listServerRecent(savedFiles));
+  } catch {
+    // Keep the last good list visible through a brief NAS connection interruption.
+  }
+}
+
+let savedFiles: SavedTimeline[] = [];
+
+function renderSavedLibrary(): void {
+  const query = byId<HTMLInputElement>('library-search').value;
+  byId('saved-timelines-list').replaceChildren(...searchSavedTimelines(savedFiles, query).map(savedTimelineCard));
+}
+
+function savedTimelineCard(file: SavedTimeline): HTMLElement {
+  return h(
+    'div',
+    { class: 'cover' },
+    h(
+      'button',
+      { class: 'cover-open', type: 'button', onclick: () => void openSavedTimeline(file.name), 'aria-label': `${file.title}, ${file.name}` },
+      timelineCover(file),
+      h('span', { class: 'cover-title' }, file.title),
+      h('span', { class: 'cover-name' }, file.name),
+    ),
+  );
+}
+
+function timelineCoverUrl(file: SavedTimeline): string {
+  return `/api/timeline-covers/${encodeURIComponent(file.name)}?revision=${encodeURIComponent(file.revision)}`;
+}
+
+function timelineCover(file: SavedTimeline): HTMLElement {
+  return coverPhoto(timelineCoverUrl(file));
+}
+
+function coverPhoto(url: string): HTMLElement {
+  const empty = () => h('span', { class: 'cover-image cover-image--empty' });
+  return h('img', {
+    class: 'cover-image',
+    src: url,
+    alt: '',
+    onerror: (event: Event) => (event.currentTarget as HTMLImageElement).replaceWith(empty()),
+  });
+}
+
+async function openSavedTimeline(name: string): Promise<void> {
+  try {
+    const { file, saved } = await openFromServer(name);
+    await openFile(file, null, false, saved);
+  } catch (error) {
+    toast(interpolate('Could not open {name}: {error}', { name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+    void renderSavedTimelines();
+  }
+}
+
+async function deleteOpenTimeline(): Promise<void> {
+  const session = app.session;
+  if (!session?.serverFile || app.readOnly) return;
+
+  const input = h('input', { class: 'field-input', type: 'text', autofocus: true, autocomplete: 'off', spellcheck: 'false', 'aria-label': interpolate('Type DELETE to confirm') });
+  const error = h('p', { class: 'field-hint', role: 'status', 'aria-live': 'polite', hidden: true });
+  input.addEventListener('input', () => {
+    if (input.value === 'DELETE') error.hidden = true;
+  });
+  const result = await dialog({
+    title: interpolate('Delete timeline?'),
+    body: h(
+      'div',
+      {},
+      h('p', { class: 'dialog-text' }, interpolate('Permanently delete {name} from the NAS? This cannot be undone.', { name: session.doc.title })),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, interpolate('Type DELETE to confirm')), input),
+      error,
+    ),
+    buttons: [
+      { label: interpolate('Cancel'), value: 'cancel' },
+      { label: interpolate('Delete permanently'), value: 'delete', primary: true, danger: true },
+    ],
+    check: (value) => {
+      if (value !== 'delete' || input.value === 'DELETE') return true;
+      error.textContent = interpolate('Type DELETE exactly to confirm deletion.');
+      error.hidden = false;
+      return false;
+    },
+  });
+  if (result !== 'delete' || !(await closeSession())) return;
+
+  const title = session.doc.title;
+  try {
+    await deleteServerTimeline(session.serverFile!);
+  } catch (error) {
+    showStart();
+    toast(interpolate('Could not delete {name}: {error}', { name: title, error: String((error as Error).message ?? error) }), { kind: 'error' });
+    return;
+  }
+
+  await removeServerRecent(session.serverFile!.name).catch(() => undefined);
+  showStart();
+  toast(interpolate('Deleted {name}.', { name: title }));
+}
+
 function coverCard(file: RecentFile, url: string): HTMLElement {
   const open = async () => {
+    if (serverSaveAvailable() && (file.server || !file.handle)) {
+      try {
+        const { file: archive, saved } = await openFromServer(file.name);
+        if (!file.server) {
+          // Upgrade Recent entries written before server-backed records were marked.
+          if ((await readTimeline(archive)).doc.title !== file.title) throw new Error('The saved file title no longer matches this Recent entry.');
+        }
+        await openFile(archive, null, false, saved);
+      } catch (error) {
+        toast(interpolate('Could not open {name}: {error}', { name: file.name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+      }
+      return;
+    }
     if (!file.handle) {
-      toast(t('start', 'This browser cannot reopen files by itself — use Open.'));
+      toast(interpolate('This browser cannot reopen files by itself — use Open.'));
       return;
     }
     if (!(await permitted(file.handle))) return;
     try {
       await openFile(await file.handle.getFile(), file.handle);
     } catch {
-      toast(t('start', '{name} is no longer where it was.', { name: file.name }), { kind: 'error' });
+      toast(interpolate('{name} is no longer where it was.', { name: file.name }), { kind: 'error' });
       await removeRecent(file.key);
-      void renderRecent();
+      refreshRecentView();
     }
   };
   return h(
@@ -123,19 +272,24 @@ function coverCard(file: RecentFile, url: string): HTMLElement {
     h(
       'button',
       { class: 'cover-open', type: 'button', onclick: () => void open(), 'aria-label': `${file.title}, ${file.name}` },
-      url ? h('img', { class: 'cover-image', src: url, alt: '' }) : h('span', { class: 'cover-image cover-image--empty' }),
+      url ? coverPhoto(url) : h('span', { class: 'cover-image cover-image--empty' }),
       h('span', { class: 'cover-title' }, file.title),
-      h('span', { class: 'cover-meta' }, [file.kind === 'life' ? t('start', 'Life') : t('start', 'History'), file.span, tn('start', '{count} item', '{count} items', file.items)].filter(Boolean).join(' · ')),
+      h('span', { class: 'cover-meta' }, [file.kind === 'life' ? interpolate('Life') : interpolate('History'), file.span, pluralize('{count} item', '{count} items', file.items)].filter(Boolean).join(' · ')),
       h('span', { class: 'cover-name' }, file.name),
     ),
     h('button', {
       class: 'cover-remove icon-button',
       type: 'button',
-      title: t('start', 'Forget'),
-      'aria-label': t('start', 'Forget {name}', { name: file.name }),
+      title: interpolate('Remove from Recent'),
+      'aria-label': interpolate('Remove {name} from Recent', { name: file.name }),
       onclick: async () => {
-        await removeRecent(file.key);
-        void renderRecent();
+        try {
+          if (serverSaveAvailable() && file.server) await removeServerRecent(file.name);
+          else await removeRecent(file.key);
+          refreshRecentView();
+        } catch (error) {
+          toast(interpolate('Could not remove {name} from Recent: {error}', { name: file.name, error: String((error as Error).message ?? error) }), { kind: 'error' });
+        }
       },
       text: '×',
     }),
@@ -182,16 +336,16 @@ const homeLink = (): HTMLAnchorElement => h('a', { class: 'home-link', href: __A
 function about(): void {
   const logo = document.querySelector<HTMLImageElement>('.start-logo')?.getAttribute('src');
   void dialog({
-    title: t('about', 'About Timeline'),
+    title: interpolate('About Timeline'),
     body: h(
       'div',
       { class: 'about' },
       logo ? h('img', { class: 'about-logo', src: logo, alt: '', width: '56', height: '56' }) : null,
-      h('p', {}, t('about', 'A chronology viewer and editor in one HTML file. It works from a disk and never touches the network.')),
-      h('p', { class: 'about-version' }, `${t('about', 'Version')} ${__APP_VERSION__}`),
+      h('p', {}, interpolate('A chronology viewer and editor in one HTML file. It works from a disk and never touches the network.')),
+      h('p', { class: 'about-version' }, `${interpolate('Version')} ${__APP_VERSION__}`),
       h('p', {}, homeLink()),
     ),
-    buttons: [{ label: t('ui', 'Close'), value: 'ok', primary: true }],
+    buttons: [{ label: interpolate('Close'), value: 'ok', primary: true }],
   });
 }
 
@@ -201,23 +355,25 @@ function moreMenu(): void {
   const mod = isMac() ? '⌘' : 'Ctrl+';
   if (app.readOnly) {
     menu(byId('more'), [
-      { label: t('menu', 'Print or save as PDF'), run: () => window.print() },
-      { label: t('menu', 'Settings'), run: () => emit('settings'), separator: true },
-      { label: t('menu', 'About Timeline'), run: about, separator: true },
+      { label: interpolate('Print or save as PDF'), run: () => window.print() },
+      { label: interpolate('Settings'), run: () => emit('settings'), separator: true },
+      { label: interpolate('About Timeline'), run: about, separator: true },
     ]);
     return;
   }
-  menu(byId('more'), [
-    { label: t('menu', 'Open…'), run: () => void pickFile() },
-    { label: t('menu', 'New timeline…'), run: () => void newTimeline() },
-    { label: t('menu', 'Save'), hint: `${mod}S`, run: () => void save(), separator: true },
-    { label: t('menu', 'Save as…'), run: () => void save(true) },
-    { label: t('menu', 'Export as a web page…'), run: () => void exportPage(), disabled: !PAGE_SOURCE, separator: true },
-    { label: t('menu', 'Print or save as PDF'), run: () => window.print() },
-    { label: t('menu', 'Settings'), run: () => emit('settings'), separator: true },
-    { label: t('menu', 'About Timeline'), run: about, separator: true },
-    { label: t('menu', 'Close'), run: () => void closeSession().then((ok) => ok && showStart()), separator: true },
-  ]);
+  const items: MenuItem[] = [
+    { label: interpolate('Open…'), run: () => void pickFile() },
+    { label: interpolate('New timeline…'), run: () => void newTimeline() },
+    { label: interpolate('Save'), hint: `${mod}S`, run: () => void save(), separator: true },
+    { label: interpolate('Export as a web page…'), run: () => void exportPage(), disabled: !PAGE_SOURCE, separator: true },
+    { label: interpolate('Print or save as PDF'), run: () => window.print() },
+    { label: interpolate('Settings'), run: () => emit('settings'), separator: true },
+    { label: interpolate('About Timeline'), run: about, separator: true },
+    { label: interpolate('Close'), run: () => void closeSession().then((ok) => ok && showStart()), separator: true },
+  ];
+  if (!serverSaveAvailable()) items.splice(3, 0, { label: interpolate('Save as…'), run: () => void save(true) });
+  if (serverSaveAvailable() && session.serverFile) items.push({ label: interpolate('Delete timeline'), run: () => void deleteOpenTimeline(), separator: true });
+  menu(byId('more'), items);
 }
 
 /* ------------------------------------------------------------------ *
@@ -229,7 +385,7 @@ function onKey(event: KeyboardEvent): void {
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    if (session) void save(event.shiftKey);
+    if (session) void save(event.shiftKey && !serverSaveAvailable());
     return;
   }
   if (!session || byId('app').hidden || isTyping(event.target) || document.querySelector('dialog[open]')) return;
@@ -308,7 +464,7 @@ function listenForFiles(): void {
     // Images dropped on the strip in edit mode are the editor's (it stops the event first).
     event.preventDefault();
     if (items.every((item) => item.type.startsWith('image/'))) {
-      if (app.session) toast(t('files', 'To add photos, turn on edit mode and drop them on the strip.'));
+      if (app.session) toast(interpolate('To add photos, turn on edit mode and drop them on the strip.'));
       return;
     }
     // Handles must be asked for before the first await: after it the DataTransfer is empty.
@@ -329,13 +485,13 @@ function listenForFiles(): void {
 function updateText(state: UpdateState): string {
   switch (state.kind) {
     case 'checking':
-      return t('update', 'Checking for a new version…');
+      return interpolate('Checking for a new version…');
     case 'latest':
-      return t('update', 'This is the latest version.');
+      return interpolate('This is the latest version.');
     case 'offline':
-      return t('update', 'No connection — try again later.');
+      return interpolate('No connection — try again later.');
     case 'ready':
-      return state.version ? t('update', 'Version {version} is ready.', { version: state.version }) : t('update', 'A new version is ready.');
+      return state.version ? interpolate('Version {version} is ready.', { version: state.version }) : interpolate('A new version is ready.');
     default:
       return '';
   }
@@ -349,14 +505,14 @@ async function update(): Promise<void> {
 
 /** The settings' last lines: the version, and in the PWA the update button. */
 function versionBlock(): Node {
-  const line = h('p', { class: 'toggle-hint', id: 'settings-update' }, `${t('settings', 'Version')} ${__APP_VERSION__}`);
+  const line = h('p', { class: 'toggle-hint', id: 'settings-update' }, `${interpolate('Version')} ${__APP_VERSION__}`);
   if (!isPwa()) return line;
   const status = h('span', { class: 'update-status' }, updateText(updateState()));
   const button = h('button', { class: 'button', type: 'button', id: 'update-button' });
   const sync = () => {
     const state = updateState();
     status.textContent = updateText(state);
-    button.textContent = state.kind === 'ready' ? t('update', 'Update') : t('update', 'Check for updates');
+    button.textContent = state.kind === 'ready' ? interpolate('Update') : interpolate('Check for updates');
     button.disabled = !canUpdate() || state.kind === 'checking';
   };
   button.addEventListener('click', () => (updateState().kind === 'ready' ? void update() : void checkForUpdate()));
@@ -370,12 +526,12 @@ function setupUpdates(): void {
     const note = byId('update-note');
     note.hidden = state.kind !== 'ready';
     if (state.kind === 'ready') {
-      note.replaceChildren(updateText(state), ' ', h('button', { class: 'link-button', type: 'button', onclick: () => void update() }, t('update', 'Update')));
+      note.replaceChildren(updateText(state), ' ', h('button', { class: 'update-banner-action button button--primary', type: 'button', onclick: () => void update() }, interpolate('Restart to update')));
     }
     byId('more').classList.toggle('has-update', state.kind === 'ready');
     emit('update');
   });
-  if (justUpdated()) toast(t('update', 'Updated to {version}', { version: __APP_VERSION__ }));
+  if (justUpdated()) toast(interpolate('Updated to {version}', { version: __APP_VERSION__ }));
   if (isPwa()) void navigator.storage?.persist?.();
 }
 
@@ -390,7 +546,7 @@ function listenForLaunches(): void {
     const handle = files[0];
     if (!handle) return;
     if (app.busy || document.querySelector('dialog[open]')) {
-      toast(t('files', 'Finish what is open, then open {name} again.', { name: handle.name }));
+      toast(interpolate('Finish what is open, then open {name} again.', { name: handle.name }));
       return;
     }
     await openFile(await handle.getFile(), handle);
@@ -409,7 +565,7 @@ async function openEmbedded(data: NonNullable<ReturnType<typeof embeddedTimeline
   try {
     await startSession(await readEmbedded(data));
   } catch (error) {
-    toast(error instanceof FileError ? error.message : t('files', 'The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 0 });
+    toast(error instanceof FileError ? error.message : interpolate('The file could not be opened: {error}', { error: String((error as Error).message ?? error) }), { kind: 'error', duration: 0 });
   }
 }
 
@@ -419,7 +575,6 @@ async function openEmbedded(data: NonNullable<ReturnType<typeof embeddedTimeline
 
 function start(): void {
   applyTheme();
-  applyLanguage();
   byId('version').textContent = __APP_VERSION__;
   // The start screen's last line: the version, and where the project lives.
   byId('version').after(' · ', homeLink());
@@ -469,12 +624,19 @@ function start(): void {
   setupInfo();
   on('settings', () => void settingsSheet({ settings: app.settings, change: updateSettings, extra: versionBlock, readOnly: app.readOnly }));
   byId('start-settings').addEventListener('click', () => emit('settings'));
+  byId<HTMLInputElement>('library-search').addEventListener('input', renderSavedLibrary);
   on('start', () => {
-    void renderRecent();
-    void renderShelf();
+    void renderSavedTimelines();
+    if (!serverSaveAvailable()) {
+      void renderRecent();
+      void renderShelf();
+    }
   });
-  // The shelf shows each chronology in the interface's language.
-  on('language', () => void renderShelf());
+  if (serverSaveAvailable()) {
+    window.addEventListener('focus', () => void refreshSharedRecent());
+    document.addEventListener('visibilitychange', () => void refreshSharedRecent());
+    window.setInterval(() => void refreshSharedRecent(), 30_000);
+  }
   on('opened', () => updateScaleLabel());
   if (embedded) void openEmbedded(embedded);
   else {
